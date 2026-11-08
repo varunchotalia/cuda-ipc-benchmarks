@@ -236,6 +236,15 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
 // is reported unavailable (size 0), which is what makes the documented MPI
 // fallback actually happen on this topology.
 //
+// The verdict is made SYMMETRIC: a pair counts as reachable only if writes
+// landed in both directions. Applications pick IPC or MPI for a neighbour
+// from their own query and use that one answer for both sending and
+// receiving, so if rank a could reach b but not the reverse, a would write
+// through the pointer while b posted an MPI receive that never matches (a
+// hang), or b would read a buffer a never wrote (a wrong answer). With both
+// directions required, a's verdict for b and b's verdict for a are computed
+// from the same two bits and always agree.
+//
 // Costs one extra pass of opens, two barriers and one Alltoall per window.
 // Because it opens every peer eagerly it also moves the per-peer
 // cudaIpcOpenMemHandle cost out of MPI_Win_shared_query and into window
@@ -324,20 +333,27 @@ static void verify_peer_delivery(WinMeta* m)
     cudaMemcpy(m->self_base, saved, slot_bytes, cudaMemcpyHostToDevice);
     cudaDeviceSynchronize();
 
-    int bad = 0;
+    // Symmetric verdict (see the comment above this function): p is reachable
+    // only if my write reached p AND p's write reached me. Rank p computes
+    // its verdict for me from the same two bits, so the two always agree.
+    int bad = 0, oneway = 0;
     for (int p = 0; p < m->size; p++) {
-        if (p == m->rank || landed[p]) continue;
+        if (p == m->rank) continue;
+        if (landed[p] != seen[p]) oneway++;
+        landed[p] = landed[p] && seen[p];
+        if (landed[p]) continue;
         bad++;
-        if (m->opened[p]) {   // opened cleanly, delivered nothing: drop it so
-            cudaIpcCloseMemHandle(m->opened[p]);  // nobody can write through it
+        if (m->opened[p]) {   // opened, but not delivering both ways: drop it
+            cudaIpcCloseMemHandle(m->opened[p]);  // so nobody writes through it
             m->opened[p] = nullptr;
         }
     }
     m->reachable = landed;
     if (bad)
-        LOG("rank %d: %d of %d peers opened but did not deliver; reporting "
-            "them unavailable (size 0) so the caller falls back to MPI",
-            m->rank, bad, m->size - 1);
+        LOG("rank %d: %d of %d peers did not deliver in both directions (%d "
+            "of them in one direction only); reporting them unavailable "
+            "(size 0) so the caller falls back to MPI",
+            m->rank, bad, m->size - 1, oneway);
 
     free(saved); free(got); free(seen);
     cudaFree(d_sentinel);

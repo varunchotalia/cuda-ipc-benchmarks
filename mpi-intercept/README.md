@@ -36,7 +36,9 @@ sends to that peer with ordinary MPI. A peer is unavailable when:
 `cudaDeviceCanAccessPeer` returns true across islands and the IPC open
 succeeds, but stores silently never arrive. So at window creation each rank
 writes a marker into every peer's memory, and each owner checks which markers
-arrived. A peer whose writes did not arrive is reported unavailable. This
+arrived. A pair counts as reachable only if markers arrived in both
+directions, so the two ranks always agree on whether to use IPC or MPI
+for each other; otherwise both report the other unavailable. This
 costs two barriers and one `Alltoall` per window. Any built-in version needs
 the same check or an equivalent.
 

@@ -100,9 +100,10 @@ writing through a stale/NULL pointer. `IPC direct (single-kernel)` can't
 mix transports inside one kernel launch, so it aborts with a clear
 message if any peer is unreachable, instead.
 
-Known limitation: the fallback assumes IPC reachability is *symmetric*
-per GPU pair, and (like the rest of the IPC/WinIPC family) it requires
-a working CUDA-aware MPI to actually send the fallback messages — see
+The fallback needs both ranks of a pair to agree on IPC vs. MPI, which
+WinIPC's delivery probe guarantees by default, and (like the rest of the
+IPC/WinIPC family) it requires a working CUDA-aware MPI to actually send
+the fallback messages — see
 [LULESH/cuda/README.md](LULESH/cuda/README.md#the-six-variants) for the
 full explanation.
 
