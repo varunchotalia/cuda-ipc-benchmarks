@@ -47,8 +47,8 @@ global, not per-neighbor.
 
 **Hybrid transport**: `d_peerRecv[r] == NULL` is a valid state meaning
 "rank r is not IPC-reachable." Same-node is *attempted* via IPC, not
-assumed reachable: a `cudaIpcOpenMemHandle`/`shared_query` failure falls
-back rather than aborting, because same-node doesn't always mean
+assumed reachable: a peer that `shared_query` reports as unavailable
+(size 0, per MPI 4.1) falls back rather than aborting, because same-node doesn't always mean
 peer-accessible — an 8-GPU NVL node here is two 4-GPU NVLink islands with
 no P2P across them (confirmed via `nvidia-smi topo -m`), a real case this
 now handles, not just the cross-node one. Unreachable peers fall back to
@@ -64,7 +64,10 @@ The same failure-checked, per-peer fallback now also exists in
 `MPI_Win_shared_query`'s return value before this fix, so a failure left
 the peer pointer at its zero-initialized value and a later kernel wrote
 through it unconditionally: a silent illegal-memory-access that can hang
-or fault a GPU rather than a diagnosable error. `direct_single` (all
+or fault a GPU rather than a diagnosable error. All three now test the
+returned size rather than the return code: MPI 4.1 reports an unavailable
+peer as a successful query with size 0, and an error return would go to
+the window's error handler (abort by default) in a real MPI. `direct_single` (all
 peers handled in one kernel launch, which can't mix transports
 mid-launch) aborts with a clear message instead if any peer is
 unreachable.
@@ -195,7 +198,9 @@ identical: the residual is run-to-run noise, not a measured cost.
 *after* `NewDomain` (4773, which reaches `SetupCommBuffers` → the window
 and peer-pointer setup) and *after* the initial nodal-mass exchange
 `CommSBN` (4788). The timed region is therefore steady-state solve only:
-window construction, handle exchange, lazy peer mapping and teardown are
+window construction, handle exchange, peer mapping (done at construction by
+the delivery probe, which is on by default; lazily on first query only with
+`WINIPC_VERIFY_PEERS=0`) and teardown are
 all excluded. This result says the interposer imposes no measurable
 penalty **per iteration**; it does not measure lifecycle or setup
 overhead, and must not be described as the interposer being "free". The

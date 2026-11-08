@@ -3,7 +3,9 @@
 Code and data for the paper *MPI Windows as an Abstraction for CUDA
 Interprocess Communication* (Chotalia, Schuchart, Hammond). WinIPC, an MPI
 profiling-interface library, gives applications CUDA IPC peer pointers through
-`MPI_Win_allocate` / `MPI_Win_shared_query` / `MPI_Win_free`. The repository
+`MPI_Win_allocate` / `MPI_Win_shared_query` / `MPI_Win_free`. To see how it
+works and what it does not support, start with
+[mpi-intercept/README.md](mpi-intercept/README.md). The repository
 also holds the three case studies (distributed transpose, five-point stencil,
 CUDA LULESH) and the comparison baselines (GPU-aware MPI, host-staged MPI,
 NVSHMEM, a host shared window).
@@ -91,9 +93,9 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 Set `-DACCUMULATE=0` for `B = A^T` (overwrite) or `-DACCUMULATE=1` (default) for `B += A^T` (PRK-style, A incremented each iteration).
 
 **Per-peer IPC fallback** (`IPC direct` and `IPC buffered`): every
-`MPI_Win_shared_query` is checked, and a peer that fails it (cross-node
-without fabric handles, or a same-node GPU-island boundary with no P2P)
-falls back to a real `MPI_Isend`/`Irecv` of the same tile instead of
+`MPI_Win_shared_query` is checked, and a peer the query reports as
+unavailable (size 0, per MPI 4.1 — cross-node without fabric handles, or a
+same-node GPU-island boundary with no P2P) falls back to a real `MPI_Isend`/`Irecv` of the same tile instead of
 writing through a stale/NULL pointer. `IPC direct (single-kernel)` can't
 mix transports inside one kernel launch, so it aborts with a clear
 message if any peer is unreachable, instead.
@@ -205,7 +207,7 @@ g++ -O2 -fPIC -shared \
     -I${CUDA_HOME}/include -I${MPI_HOME}/include \
     mpi-intercept/mpiwrap_ipc.cc \
     -o libmpiwrap.so \
-    -L${CUDA_HOME}/lib64 -lcudart \
+    -L${CUDA_HOME}/lib64 -L${CUDA_HOME}/lib64/stubs -lcudart -lcuda \
     -L${MPI_HOME}/lib -lmpi
 ```
 
