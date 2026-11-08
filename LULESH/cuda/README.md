@@ -90,14 +90,14 @@ any hardware tested so far, since every peer has been reachable.
 | Mode | Binaries | Build flags | What happens per message |
 |------|----------|-------------|--------------------------|
 | A — pack + copy | `lulesh_ipc`, `lulesh_mpiwrap` | *(default)* | pack kernel → local staging buffer → one D2D copy into the peer's packed recv buffer → receiver unpacks |
-| C — remote-pack | `lulesh_ipc_rp`, `lulesh_mpiwrap_rp` | `+ IPC_REMOTE_PACK` | pack kernel writes **directly into the peer's packed recv buffer** (no local staging, no separate copy); receiver unpack unchanged |
-| B — direct | `lulesh_direct` | `COMM_IPC COMM_DIRECT` | **no pack, no unpack**: one fused kernel per message reads the sender's strided boundary values and writes them into the receiver's field arrays at the mirrored halo positions |
+| B — remote-pack | `lulesh_ipc_rp`, `lulesh_mpiwrap_rp` | `+ IPC_REMOTE_PACK` | pack kernel writes **directly into the peer's packed recv buffer** (no local staging, no separate copy); receiver unpack unchanged |
+| C — direct | `lulesh_direct` | `COMM_IPC COMM_DIRECT` | **no pack, no unpack**: one fused kernel per message reads the sender's strided boundary values and writes them into the receiver's field arrays at the mirrored halo positions |
 
 Mode C details:
 - **Framing:** `lulesh_direct` has **no WinIPC counterpart**, so it is
   evidence for the *peer-write capability ceiling* — what a general peer
   pointer lets a kernel do that point-to-point MPI cannot express — and
-  **not** a measurement of interposed performance. Only the matched A and C
+  **not** a measurement of interposed performance. Only the matched A and B
   pairs support claims about abstraction transparency.
 - Swaps `lulesh-comms-gpu.cu` for `lulesh-comms-direct.cu` at build time and
   premaps all nine persistent nodal fields (`x,y,z,xd,yd,zd,fx,fy,fz`) of
@@ -188,7 +188,7 @@ decimals, so it cannot resolve these gaps):
 | Mode | hand-written | interposed | delta |
 |------|-------------:|-----------:|------:|
 | A — pack + copy   | `ipc` 1.59228 s | `winipc` 1.59721 s | **+0.310%** |
-| C — remote-pack   | `ipc_rp` 1.36079 s | `winipc_rp` 1.36011 s | **−0.050%** |
+| B — remote-pack   | `ipc_rp` 1.36079 s | `winipc_rp` 1.36011 s | **−0.050%** |
 
 Note mode B's interposed variant is marginally *faster*, which is why
 these should be described as agreeing within 0.4% rather than as
@@ -207,8 +207,8 @@ overhead, and must not be described as the interposer being "free". The
 stencil and transpose timed regions exclude their setup on the same basis,
 so the same narrower wording applies to all three case studies.
 
-`direct` establishes the peer-write capability ceiling (see the mode-B note
-below); the matched A/C pairs are the direct evidence for abstraction
+`direct` establishes the peer-write capability ceiling (see the mode C details
+above); the matched A/B pairs are the direct evidence for abstraction
 transparency.
 
 Job 60150, h200x8-03 (SXM/NVSwitch all-to-all), 8 ranks, `-s 45`, full
@@ -229,9 +229,9 @@ If a paper or table rescales this column, label it **Gzone/s**.
 
 | Variant | Mode | Elapsed (s) | ms/iter | FOM as printed (see units warning) | vs staged |
 |---------|------|------------:|--------:|----------:|----------:|
-| direct     | B | 1.25 | 0.397 | 1,833,814 | +56.8% |
-| ipc_rp     | C | 1.36 | 0.433 | 1,684,837 | +44.1% |
-| winipc_rp  | C | 1.36 | 0.433 | 1,685,677 | +44.1% |
+| direct     | C | 1.25 | 0.397 | 1,833,814 | +56.8% |
+| ipc_rp     | B | 1.36 | 0.433 | 1,684,837 | +44.1% |
+| winipc_rp  | B | 1.36 | 0.433 | 1,685,677 | +44.1% |
 | ipc        | A | 1.59 | 0.506 | 1,439,888 | +23.3% |
 | winipc     | A | 1.60 | 0.509 | 1,435,439 | +22.5% |
 | nvshmem    | A | 1.74 | 0.553 | 1,315,001 | +12.6% |
@@ -254,9 +254,9 @@ previously reported 1.70× *faster* than staged, it is in fact ~5%
 
 Takeaways:
 
-- **Each mode step pays off**: remote-pack (C) removes the local staging
+- **Each mode step pays off**: remote-pack (B) removes the local staging
   copy and gains 17% over pack+copy (A) (1.59 → 1.36 s); direct field
-  writes (B) also remove the unpack and gain another 8% (1.36 → 1.25 s).
+  writes (C) also remove the unpack and gain another 8% (1.36 → 1.25 s).
 - **Node type matters**: mode A ipc measured 1.75 s on all-to-all SXM
   under the older pinned configuration vs 1.94 s on an NVL node, where the
   plane-direction halos cross the 4-GPU-island boundary over PCIe + UPI
