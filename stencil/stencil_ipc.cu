@@ -206,11 +206,8 @@ int main(int argc, char** argv)
     }
 
     // Receive buffers are double-buffered; a rank writes into slot iter%2 of its
-    // neighbour's buffer. The neighbour-only handshake NEEDS this for
-    // correctness (see the main loop). Both slots are allocated in barrier mode
-    // too -- barrier mode only ever touches slot 0, but keeping the allocation
-    // byte-identical means a barrier-vs-neighbour A/B isolates the handshake and
-    // does not also measure a different setup phase.
+    // neighbour's buffer, in every handshake mode. Both the token and the
+    // single global barrier need this for correctness (see the main loop).
     const int RECV_SLOTS = 2;
     const size_t recv_win_size = ghost_size * RECV_SLOTS;
 
@@ -385,8 +382,15 @@ int main(int argc, char** argv)
 
         // Receive-buffer slot for this iteration. Every rank runs the same
         // warmup+iterations count, so neighbours always agree on the parity.
-        // Barrier mode pins slot 0 so it behaves exactly as it did before.
-        const int slot = neighbor_sync ? (iter & 1) : 0;
+        // Barrier mode used to pin slot 0. That was racy: after barrier i a
+        // fast rank could unpack, compute, pack and write iteration i+1 into
+        // its neighbour's slot 0 before the neighbour's iteration-i unpack had
+        // run, so it was only safe because of compute slack. With alternating
+        // slots, writing slot i%2 again at iteration i+2 requires passing
+        // barrier i+1, which the neighbour reaches only after the device sync
+        // that completes its iteration-i unpack. Paper stencil numbers (job
+        // 59853) predate this change; they all validated.
+        const int slot = iter & 1;
         double* my_recv_L  = d_ghost_recv_L + (size_t)slot * N;
         double* my_recv_R  = d_ghost_recv_R + (size_t)slot * N;
         double* peer_dst_L = ipc_ok_L ? peer_recv_L + (size_t)slot * N : NULL;
@@ -535,7 +539,10 @@ int main(int argc, char** argv)
         // write-completion point, and the slot it reuses is always already read.
         //
         // Set STENCIL_SYNC=barrier for the old global barrier. Both modes are
-        // correct; keep the A/B available because on one node the barrier was
+        // correct now that both use alternating slots (barrier mode pinned
+        // slot 0 until 2026-11-08 and relied on compute slack -- see the slot
+        // comment at the top of the loop). Keep the A/B available because on
+        // one node the barrier was
         // measured marginally CHEAPER (job 60200, 4 ranks: 36.89 vs 37.04 ms at
         // 16384^2, 135.29 vs 135.45 at 32768^2) -- OpenMPI's intra-node barrier
         // beat four Isend/Irecv plus a Waitall. Those numbers predate the
