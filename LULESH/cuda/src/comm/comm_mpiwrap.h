@@ -36,16 +36,19 @@ static inline void commAllocRecv(Domain* d, Index_t comBufSize)
    MPI_Info_free(&info) ;
    d->d_peerRecv = new Real_t*[d->m_numRanks] ;
    int nFallback = 0 ;
-   // E2a breakdown: lazy peer mapping. Each shared_query triggers at most one
+   // E2a breakdown: peer mapping. With the delivery probe on (the default)
+   // every peer was already opened at window construction; only with
+   // WINIPC_VERIFY_PEERS=0 does each shared_query trigger at most one
    // cudaIpcOpenMemHandle inside the interposer.
    const double _t0q = MPI_Wtime() ;
    for (int r = 0; r < d->m_numRanks; ++r) {
-      MPI_Aint sz ;
+      MPI_Aint sz = 0 ;
       int disp ;
-      if (MPI_Win_shared_query(d->ipcWin, r, &sz, &disp,
-                               (void **)&d->d_peerRecv[r]) != MPI_SUCCESS) {
-         d->d_peerRecv[r] = NULL ;
-      }
+      // An unavailable peer comes back as success with size 0 (MPI 4.1); the
+      // pointer is only "as if MPI_Alloc_mem(0)", so test the size.
+      MPI_Win_shared_query(d->ipcWin, r, &sz, &disp,
+                           (void **)&d->d_peerRecv[r]) ;
+      if (sz == 0) d->d_peerRecv[r] = NULL ;
       if (r == myRank && d->d_peerRecv[r] == NULL) {
          // self-query always succeeds under the interposer
          fprintf(stderr, "rank %d: MPI_Win_shared_query failed for self "

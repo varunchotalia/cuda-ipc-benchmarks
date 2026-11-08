@@ -153,8 +153,10 @@ int main(int argc, char** argv)
 
     const int target = (rank + 1) % size;
     void* raw_peer = nullptr;
-    MPI_Aint qsize; int qdisp;
-    if (MPI_Win_shared_query(win, target, &qsize, &qdisp, &raw_peer) != MPI_SUCCESS) {
+    MPI_Aint qsize = 0; int qdisp;
+    // unavailable = success with size 0 (MPI 4.1), not an error code
+    if (MPI_Win_shared_query(win, target, &qsize, &qdisp, &raw_peer) != MPI_SUCCESS
+        || qsize == 0) {
         fprintf(stderr, "rank %d: target %d unreachable\n", rank, target);
         MPI_Abort(MPI_COMM_WORLD, 1);
     }

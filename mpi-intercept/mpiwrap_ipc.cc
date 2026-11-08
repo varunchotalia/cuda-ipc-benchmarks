@@ -153,6 +153,9 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     auto* sizes = (unsigned long long*)malloc(nprocs * sizeof(unsigned long long));
     PMPI_Allgather(&padded, 1, MPI_UNSIGNED_LONG_LONG,
                   sizes, 1, MPI_UNSIGNED_LONG_LONG, comm);
+    // shared_query reports the TARGET's disp_unit, which may differ per rank
+    auto* disps = (int*)malloc(nprocs * sizeof(int));
+    PMPI_Allgather(&disp_unit, 1, MPI_INT, disps, 1, MPI_INT, comm);
 
     auto* handles = (CUmemGenericAllocationHandle*)
         malloc(nprocs * sizeof(CUmemGenericAllocationHandle));
@@ -195,6 +198,7 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     m->disp_unit = disp_unit;
     m->handles = nullptr;
     m->peer_sizes = nullptr;   // fabric path reports sizes from fab_sizes
+    m->peer_disps = disps;
     m->opened = opened;
     m->self_base = opened[rank];
     m->self_base_owned = false;
@@ -229,8 +233,8 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
 // into slot[myrank] of every peer; the Alltoall then turns "whose writes
 // reached me" into "which of my writes reached their target", which is the
 // direction MPI_Win_shared_query has to gate on. A peer that does not deliver
-// is reported unreachable, which is what makes the documented MPI fallback
-// actually happen on this topology.
+// is reported unavailable (size 0), which is what makes the documented MPI
+// fallback actually happen on this topology.
 //
 // Costs one extra pass of opens, two barriers and one Alltoall per window.
 // Because it opens every peer eagerly it also moves the per-peer
@@ -332,7 +336,7 @@ static void verify_peer_delivery(WinMeta* m)
     m->reachable = landed;
     if (bad)
         LOG("rank %d: %d of %d peers opened but did not deliver; reporting "
-            "them unreachable so the caller falls back to MPI",
+            "them unavailable (size 0) so the caller falls back to MPI",
             m->rank, bad, m->size - 1);
 
     free(saved); free(got); free(seen);
@@ -433,16 +437,15 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
             return fabric_win_allocate(size, disp_unit, info, comm, baseptr, win);
 #endif
         LOG("window spans nodes without fabric support: same-node peers map "
-            "via CUDA IPC; shared_query fails for remote peers so the app "
-            "can fall back to MPI for them");
+            "via CUDA IPC; shared_query reports remote peers as unavailable "
+            "(size 0) so the app can fall back to MPI for them");
         // fall through: legacy per-peer IPC with lazy opens
     }
 
     void* d_ptr;
     if (cudaMalloc(&d_ptr, size) != cudaSuccess) {
-        // Same rule as shared_query: we report the failure through the MPI
-        // return code, so clear it rather than leaving it for the app's next
-        // kernel launch to trip over.
+        // We report the failure through the MPI return code, so clear it
+        // rather than leaving it for the app's next kernel launch to trip over.
         cudaGetLastError();
         LOG("cudaMalloc failed for size %zu", (size_t)size);
         return MPI_ERR_NO_MEM;
@@ -457,6 +460,20 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     return MPI_SUCCESS;
 }
 
+// MPI 4.1 §13.2.3: a rank whose segment cannot be accessed directly is reported
+// with size 0 and a baseptr as if MPI_Alloc_mem had been called with size 0 --
+// a successful call, not an error. Any other return code is an MPI error, which
+// a real MPI hands to the window's error handler (abort by default). We return
+// NULL; the caller must test the size, not the pointer.
+static int report_unavailable(int target_disp,
+                              MPI_Aint* size, int* disp, void* baseptr)
+{
+    if (baseptr) *(void**)baseptr = nullptr;
+    if (size)    *size = 0;
+    if (disp)    *disp = target_disp;
+    return MPI_SUCCESS;
+}
+
 int MPI_Win_shared_query(MPI_Win win, int target,
                          MPI_Aint* size, int* disp, void* baseptr)
 {
@@ -468,10 +485,14 @@ int MPI_Win_shared_query(MPI_Win win, int target,
 
     if (target < 0 || target >= m->size) return MPI_ERR_RANK;
 
+    // MPI reports the TARGET's disp_unit, not the caller's
+    const int target_disp = m->peer_disps ? m->peer_disps[target]
+                                          : m->disp_unit;
+
     if (m->fabric) {
         if (baseptr) *(void**)baseptr = m->opened[target];
         if (size)    *size = (MPI_Aint)m->fab_sizes[target];
-        if (disp)    *disp = m->disp_unit;
+        if (disp)    *disp = target_disp;
         return MPI_SUCCESS;
     }
 
@@ -479,9 +500,9 @@ int MPI_Win_shared_query(MPI_Win win, int target,
     // is the only one that observed an actual store arriving.
     if (m->reachable && !m->reachable[target]) {
         LOG("Rank %d: peer %d opened but did not deliver during the window "
-            "probe; reporting unreachable so the caller falls back to MPI",
-            m->rank, target);
-        return MPI_ERR_OTHER;
+            "probe; reporting it unavailable (size 0) so the caller falls "
+            "back to MPI", m->rank, target);
+        return report_unavailable(target_disp, size, disp, baseptr);
     }
 
     if (!m->opened[target]) {
@@ -498,7 +519,7 @@ int MPI_Win_shared_query(MPI_Win win, int target,
         // both reported "IPC setup complete" and never took the MPI fallback.
         // np=4 fits inside one island and was correct.
         //
-        // Section III-C of the paper states that a failed peer query is
+        // Section III-C of the paper states that an unavailable peer is
         // reported so the application can fall back to MPI. That was true only
         // for peers on other nodes, where the open itself fails. Ask the
         // hardware directly instead of inferring reachability from the open.
@@ -514,9 +535,9 @@ int MPI_Win_shared_query(MPI_Win win, int target,
                 !can) {
                 cudaGetLastError();
                 LOG("Rank %d (dev %d) cannot peer-access rank %d (dev %d); "
-                    "reporting unreachable so the caller falls back to MPI",
-                    m->rank, mydev, target, peerdev);
-                return MPI_ERR_OTHER;
+                    "reporting it unavailable (size 0) so the caller falls "
+                    "back to MPI", m->rank, mydev, target, peerdev);
+                return report_unavailable(target_disp, size, disp, baseptr);
             }
         }
 
@@ -525,15 +546,16 @@ int MPI_Win_shared_query(MPI_Win win, int target,
                                                 cudaIpcMemLazyEnablePeerAccess);
         if (cerr != cudaSuccess) {
             // Expected whenever the window spans nodes without fabric support:
-            // the remote peer's handle is unopenable here and the app falls
-            // back to MPI for it. Clear the error before returning -- CUDA
+            // the remote peer's handle is unopenable here, so it is reported
+            // unavailable and the app falls back to MPI for it. Nothing is
+            // cached: a later query retries the open. Clear the error -- CUDA
             // keeps it as the thread's last error, and the app's next kernel
             // launch would otherwise report this failure as its own (thrust
             // throws "parallel_for failed: cudaErrorInvalidDevice").
             cudaGetLastError();
-            LOG("Failed to open IPC handle for rank %d: %s", target,
-                cudaGetErrorString(cerr));
-            return MPI_ERR_OTHER;
+            LOG("Failed to open IPC handle for rank %d: %s; reporting it "
+                "unavailable (size 0)", target, cudaGetErrorString(cerr));
+            return report_unavailable(target_disp, size, disp, baseptr);
         }
         m->opened[target] = ptr;
     }
@@ -541,7 +563,7 @@ int MPI_Win_shared_query(MPI_Win win, int target,
     if (baseptr) *(void**)baseptr = m->opened[target];
     if (size)    *size = (MPI_Aint)(m->peer_sizes ? m->peer_sizes[target]
                                                   : m->win_size);
-    if (disp)    *disp = m->disp_unit;
+    if (disp)    *disp = target_disp;
     return MPI_SUCCESS;
 }
 
@@ -560,6 +582,7 @@ int MPI_Win_free(MPI_Win* win)
             }
             free(m->fab_sizes);
             free(m->fab_handles);
+            free(m->peer_disps);
             free(m->opened);
             delete m;
             g_wins.erase(it);
@@ -661,11 +684,12 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
 
     for (int r = 0; r < n; r++) {
         // shared_query applies every reachability check the host path uses
-        // (probe verdict, peer-access gate) and opens the peer if needed.
+        // (probe verdict, peer-access gate) and opens the peer if needed. An
+        // unavailable peer comes back as success with size 0.
         void* p = nullptr;
         MPI_Aint sz = 0;
         bool ok = MPI_Win_shared_query(win, r, &sz, nullptr, &p) == MPI_SUCCESS
-                  && p != nullptr;
+                  && sz > 0 && p != nullptr;
         base[r] = ok ? (char*)p : nullptr;
         size[r] = ok ? sz : 0;
         disp[r] = m->peer_disps[r];

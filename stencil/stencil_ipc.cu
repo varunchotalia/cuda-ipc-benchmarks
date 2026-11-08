@@ -308,23 +308,22 @@ int main(int argc, char** argv)
     const double _t0_query = MPI_Wtime();
 
     // Query neighbors: I write my LEFT edge → left neighbor's RIGHT recv buffer.
-    // shared_query can fail -- another node, or a GPU-island boundary with no
-    // P2P even on the same node -- never assume it succeeded: an unchecked
-    // NULL peer pointer written to next iteration is a silent illegal-memory
-    // access that can hang or fault the GPU.
+    // A neighbor can be unavailable -- another node, or a GPU-island boundary
+    // with no P2P even on the same node. MPI 4.1 reports that as success with
+    // size 0, and the pointer it returns is not guaranteed to be NULL, so test
+    // the size: writing through that pointer next iteration is a silent
+    // illegal-memory access that can hang or fault the GPU.
     if (left_rank >= 0) {
-        MPI_Aint sz; int disp;
-        ipc_ok_L = (MPI_Win_shared_query(win_recv_R, left_rank, &sz, &disp,
-                                         &peer_recv_L) == MPI_SUCCESS)
-                   && peer_recv_L != NULL;
+        MPI_Aint sz = 0; int disp;
+        MPI_Win_shared_query(win_recv_R, left_rank, &sz, &disp, &peer_recv_L);
+        ipc_ok_L = sz > 0;
         if (!ipc_ok_L) peer_recv_L = NULL;
     }
     // I write my RIGHT edge → right neighbor's LEFT recv buffer
     if (right_rank >= 0) {
-        MPI_Aint sz; int disp;
-        ipc_ok_R = (MPI_Win_shared_query(win_recv_L, right_rank, &sz, &disp,
-                                         &peer_recv_R) == MPI_SUCCESS)
-                   && peer_recv_R != NULL;
+        MPI_Aint sz = 0; int disp;
+        MPI_Win_shared_query(win_recv_L, right_rank, &sz, &disp, &peer_recv_R);
+        ipc_ok_R = sz > 0;
         if (!ipc_ok_R) peer_recv_R = NULL;
     }
     if ((left_rank >= 0 && !ipc_ok_L) || (right_rank >= 0 && !ipc_ok_R)) {

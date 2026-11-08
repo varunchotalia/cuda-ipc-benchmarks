@@ -187,13 +187,15 @@ int MPIX_CUDA_IPC_bench(MPI_Win win, int iters, size_t max_bytes)
     int rc_self = MPI_Win_shared_query(win, rank, &qsize, &disp, &my_base);
     int rc_peer = MPI_Win_shared_query(win, peer, &qsize, &disp, &peer_base);
 
-    // A failed query leaves the pointer untouched, so the return code is the
-    // only signal. The interposer returns MPI_ERR_OTHER for a peer it cannot
-    // reach -- e.g. ranks on different nodes, where this MPI_Win_create window
-    // takes the legacy (single-node) IPC path. Ignoring that code once let the
-    // copy kernel write through an uninitialized pointer and report ~1e44 GB/s.
-    // Decide collectively, so no rank enters the timed loop's barriers alone.
-    int ok = (rc_self == MPI_SUCCESS && rc_peer == MPI_SUCCESS && peer_base) ? 1 : 0;
+    // A peer the interposer cannot reach -- e.g. ranks on different nodes,
+    // where this MPI_Win_create window takes the legacy (single-node) IPC path
+    // -- comes back as success with size 0 (MPI 4.1), so test the size, not
+    // the return code. Ignoring an unreachable peer once let the copy kernel
+    // write through a bad pointer and report ~1e44 GB/s. qsize holds the peer
+    // query's result. Decide collectively, so no rank enters the timed loop's
+    // barriers alone.
+    int ok = (rc_self == MPI_SUCCESS && rc_peer == MPI_SUCCESS && qsize > 0
+              && peer_base) ? 1 : 0;
     int all_ok = 0;
     MPI_Allreduce(&ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
     if (!all_ok) {

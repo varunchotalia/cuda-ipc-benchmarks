@@ -342,19 +342,20 @@ int main(int argc, char **argv)
         MPI_Win_allocate(col_elems * sizeof(double), 1,
                          ipc_info, MPI_COMM_WORLD, &B_d, &win_B);
 
-        /* MPI_Win_shared_query can fail per peer -- on another node without
-           fabric handles, or same-node across a GPU-island boundary with no
-           P2P.  Never assume it succeeded: an unchecked NULL peer pointer
-           written to by a later kernel is a silent illegal-memory-access
-           that can hang or fault the GPU. */
+        /* A peer can be unavailable -- on another node without fabric
+           handles, or same-node across a GPU-island boundary with no P2P.
+           MPI 4.1 reports that as success with size 0, and the pointer it
+           returns is not guaranteed to be NULL, so test the size: a later
+           kernel writing through that pointer is a silent
+           illegal-memory-access that can hang or fault the GPU. */
         peer_B  = (double **)calloc(P, sizeof(double *));
         ipc_ok_B = (bool *)calloc(P, sizeof(bool));
         int nFallback = 0;
         for (int p = 0; p < P; p++) {
             if (p == my_ID) continue;   /* never write to own B via peer path */
-            MPI_Aint sz; int disp;
-            if (MPI_Win_shared_query(win_B, p, &sz, &disp, &peer_B[p]) == MPI_SUCCESS
-                && peer_B[p] != NULL) {
+            MPI_Aint sz = 0; int disp;
+            MPI_Win_shared_query(win_B, p, &sz, &disp, &peer_B[p]);
+            if (sz > 0) {
                 ipc_ok_B[p] = true;
             } else {
                 peer_B[p] = NULL;
@@ -408,16 +409,16 @@ int main(int argc, char **argv)
         MPI_Win_allocate(blk_elems * sizeof(double), 1,
                          ipc_info, MPI_COMM_WORLD, &recv_buf, &win_recv);
 
-        /* same caveat as mode 0: query can fail per peer, never assume it
-           succeeded */
+        /* same caveat as mode 0: a peer can be unavailable (size 0), so
+           test the size, never the pointer */
         peer_recv   = (double **)calloc(P, sizeof(double *));
         ipc_ok_recv = (bool *)calloc(P, sizeof(bool));
         int nFallback = 0;
         for (int p = 0; p < P; p++) {
             if (p == my_ID) continue;
-            MPI_Aint sz; int disp;
-            if (MPI_Win_shared_query(win_recv, p, &sz, &disp, &peer_recv[p]) == MPI_SUCCESS
-                && peer_recv[p] != NULL) {
+            MPI_Aint sz = 0; int disp;
+            MPI_Win_shared_query(win_recv, p, &sz, &disp, &peer_recv[p]);
+            if (sz > 0) {
                 ipc_ok_recv[p] = true;
             } else {
                 peer_recv[p] = NULL;
