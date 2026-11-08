@@ -59,6 +59,13 @@ add_executable(test_ipc_win mpi-intercept/test_ipc_win.cu
                             mpi-intercept/bench_ipc.cu
                             mpi-intercept/bench_kernels.cu)
 target_link_libraries(test_ipc_win PRIVATE MPI::MPI_CXX CUDA::cudart)
+
+# Window construction cost: plain MPI window vs hand-written CUDA IPC vs
+# WinIPC. Run the winipc mode under LD_PRELOAD=libmpiwrap.so; it reads the
+# interposer's phase timers through dlsym.
+add_executable(bench_win_setup mpi-intercept/bench_win_setup.cu)
+target_link_libraries(bench_win_setup PRIVATE MPI::MPI_CXX CUDA::cudart
+                                              ${CMAKE_DL_LIBS})
 target_include_directories(mpiwrap PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
 
 # ----- transpose ------------------------------------------------------------

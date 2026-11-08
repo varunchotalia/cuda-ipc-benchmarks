@@ -56,6 +56,48 @@ struct WinMeta {
 static std::map<MPI_Win, WinMeta*> g_wins;
 
 // ============================================================================
+// CONSTRUCTION TIMERS
+// ============================================================================
+// Wall time, in seconds, of each phase of the most recent window construction
+// on this rank. Read by mpi-intercept/bench_win_setup.cu through
+// winipc_setup_times() (looked up with dlsym, so the benchmark also runs
+// without the interposer). Costs a few PMPI_Wtime calls per construction.
+// Keep this list in step with the copy in bench_win_setup.cu.
+enum {
+    WT_TOTAL,      // the whole MPI_Win_allocate / MPI_Win_create call
+    WT_CHECKS,     // ranks_span_nodes (a Comm_split_type), plus the fabric-
+                   //   support Allreduce when the window spans nodes
+    WT_ALLOC,      // cudaMalloc, or cuMemCreate on the fabric path
+    WT_EXPORT,     // cudaIpcGetMemHandle / cuMemExportToShareableHandle
+    WT_ALLGATHER,  // every Allgather of handles, sizes, devices, disp_units
+    WT_MPIWIN,     // PMPI_Win_create of the real MPI window
+    WT_OPEN,       // peer opens done during construction: the delivery
+                   //   probe's cudaIpcOpenMemHandle calls, or fabric
+                   //   import + map
+    WT_VERIFY,     // delivery probe, excluding its opens
+    WT_NFIELDS
+};
+static double g_wt[WT_NFIELDS];
+static double g_wt_t0 = 0.0;
+static int g_wt_depth = 0;   // MPI_Win_allocate calls MPI_Win_create
+
+// Covers one construction call; nested calls do not reset the timers.
+struct WtScope {
+    WtScope() {
+        if (g_wt_depth++ == 0) {
+            for (double& t : g_wt) t = 0.0;
+            g_wt_t0 = PMPI_Wtime();
+        }
+    }
+    ~WtScope() {
+        if (--g_wt_depth == 0) g_wt[WT_TOTAL] = PMPI_Wtime() - g_wt_t0;
+    }
+};
+#define WT_ADD(field, stmt) \
+    do { double _wt0 = PMPI_Wtime(); stmt; \
+         g_wt[field] += PMPI_Wtime() - _wt0; } while (0)
+
+// ============================================================================
 // HELPERS
 // ============================================================================
 
@@ -80,12 +122,14 @@ static bool info_has_cuda(MPI_Info info) {
 }
 
 static bool ranks_span_nodes(MPI_Comm comm) {
+    const double t0 = PMPI_Wtime();
     MPI_Comm node;
     PMPI_Comm_split_type(comm, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &node);
     int nsize, csize;
     PMPI_Comm_size(node, &nsize);
     PMPI_Comm_size(comm, &csize);
     PMPI_Comm_free(&node);
+    g_wt[WT_CHECKS] += PMPI_Wtime() - t0;
     return nsize != csize;
 }
 
@@ -134,28 +178,33 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     if (padded == 0) padded = gran;
 
     CUmemGenericAllocationHandle mine;
-    if (cuMemCreate(&mine, padded, &prop, 0) != CUDA_SUCCESS) {
+    CUresult cres;
+    WT_ADD(WT_ALLOC, cres = cuMemCreate(&mine, padded, &prop, 0));
+    if (cres != CUDA_SUCCESS) {
         LOG("FATAL: cuMemCreate(FABRIC, %llu bytes) failed -- is the IMEX "
             "daemon running?", padded);
         PMPI_Abort(comm, 1);
     }
     CUmemFabricHandle myfh;
     memset(&myfh, 0, sizeof(myfh));
-    if (cuMemExportToShareableHandle(&myfh, mine, CU_MEM_HANDLE_TYPE_FABRIC, 0)
-        != CUDA_SUCCESS) {
+    WT_ADD(WT_EXPORT, cres = cuMemExportToShareableHandle(
+                          &myfh, mine, CU_MEM_HANDLE_TYPE_FABRIC, 0));
+    if (cres != CUDA_SUCCESS) {
         LOG("FATAL: cuMemExportToShareableHandle(FABRIC) failed");
         PMPI_Abort(comm, 1);
     }
 
     auto* allfh = (CUmemFabricHandle*)malloc(nprocs * sizeof(CUmemFabricHandle));
-    PMPI_Allgather(&myfh, sizeof(myfh), MPI_BYTE,
-                  allfh, sizeof(myfh), MPI_BYTE, comm);
     auto* sizes = (unsigned long long*)malloc(nprocs * sizeof(unsigned long long));
-    PMPI_Allgather(&padded, 1, MPI_UNSIGNED_LONG_LONG,
-                  sizes, 1, MPI_UNSIGNED_LONG_LONG, comm);
     // shared_query reports the TARGET's disp_unit, which may differ per rank
     auto* disps = (int*)malloc(nprocs * sizeof(int));
-    PMPI_Allgather(&disp_unit, 1, MPI_INT, disps, 1, MPI_INT, comm);
+    WT_ADD(WT_ALLGATHER, {
+        PMPI_Allgather(&myfh, sizeof(myfh), MPI_BYTE,
+                      allfh, sizeof(myfh), MPI_BYTE, comm);
+        PMPI_Allgather(&padded, 1, MPI_UNSIGNED_LONG_LONG,
+                      sizes, 1, MPI_UNSIGNED_LONG_LONG, comm);
+        PMPI_Allgather(&disp_unit, 1, MPI_INT, disps, 1, MPI_INT, comm);
+    });
 
     auto* handles = (CUmemGenericAllocationHandle*)
         malloc(nprocs * sizeof(CUmemGenericAllocationHandle));
@@ -165,6 +214,7 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     acc.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
     acc.location.id = curdev;
     acc.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+    const double t_open0 = PMPI_Wtime();
     for (int r = 0; r < nprocs; r++) {
         if (r == rank) {
             handles[r] = mine;
@@ -184,10 +234,12 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
         }
         opened[r] = (void*)va;
     }
+    g_wt[WT_OPEN] += PMPI_Wtime() - t_open0;
     free(allfh);
 
     // zero-size window: purely the app-visible key for shared_query/free
-    int rc = PMPI_Win_create(NULL, 0, disp_unit, info, comm, win);
+    int rc;
+    WT_ADD(WT_MPIWIN, rc = PMPI_Win_create(NULL, 0, disp_unit, info, comm, win));
     if (rc != MPI_SUCCESS) PMPI_Abort(comm, rc);
 
     auto* m = new WinMeta();
@@ -252,7 +304,7 @@ static int fabric_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
 // measured before this existed.
 static const unsigned long long PROBE_MAGIC = 0x57494E4950430000ULL; // "WINIPC"
 
-static void verify_peer_delivery(WinMeta* m)
+static void verify_peer_delivery_impl(WinMeta* m)
 {
     const char* off = getenv("WINIPC_VERIFY_PEERS");
     if (off && off[0] == '0') return;
@@ -304,9 +356,11 @@ static void verify_peer_delivery(WinMeta* m)
         if (p == m->rank) continue;
         if (!m->opened[p]) {
             void* ptr = nullptr;
-            if (cudaIpcOpenMemHandle(&ptr, m->handles[p],
-                                     cudaIpcMemLazyEnablePeerAccess)
-                != cudaSuccess) {
+            cudaError_t oerr;
+            WT_ADD(WT_OPEN, oerr = cudaIpcOpenMemHandle(
+                                &ptr, m->handles[p],
+                                cudaIpcMemLazyEnablePeerAccess));
+            if (oerr != cudaSuccess) {
                 cudaGetLastError();   // cannot even open: stays unreachable
                 continue;
             }
@@ -359,6 +413,16 @@ static void verify_peer_delivery(WinMeta* m)
     cudaFree(d_sentinel);
 }
 
+// Times the probe for winipc_setup_times: WT_VERIFY gets everything except
+// the opens, which the impl adds to WT_OPEN itself.
+static void verify_peer_delivery(WinMeta* m)
+{
+    const double t0 = PMPI_Wtime();
+    const double open0 = g_wt[WT_OPEN];
+    verify_peer_delivery_impl(m);
+    g_wt[WT_VERIFY] += (PMPI_Wtime() - t0) - (g_wt[WT_OPEN] - open0);
+}
+
 // ============================================================================
 // INTERCEPTED FUNCTIONS
 // ============================================================================
@@ -371,16 +435,20 @@ int MPI_Win_create(void* base, MPI_Aint size, int disp,
     if (!is_device_ptr(base))
         return PMPI_Win_create(base, size, disp, info, comm, win);
 
+    WtScope wt_scope;
     int rank, nprocs;
     PMPI_Comm_rank(comm, &rank);
     PMPI_Comm_size(comm, &nprocs);
 
     cudaIpcMemHandle_t my_handle;
-    if (cudaIpcGetMemHandle(&my_handle, base) != cudaSuccess) {
+    cudaError_t herr;
+    WT_ADD(WT_EXPORT, herr = cudaIpcGetMemHandle(&my_handle, base));
+    if (herr != cudaSuccess) {
         LOG("FATAL: cudaIpcGetMemHandle failed");
         PMPI_Abort(comm, 1);
     }
 
+    const double t_ag0 = PMPI_Wtime();
     auto* handles = (cudaIpcMemHandle_t*)malloc(nprocs * sizeof(cudaIpcMemHandle_t));
     PMPI_Allgather(&my_handle, sizeof(my_handle), MPI_BYTE,
                   handles, sizeof(my_handle), MPI_BYTE, comm);
@@ -410,13 +478,16 @@ int MPI_Win_create(void* base, MPI_Aint size, int disp,
         peer_disps[r] = both[2 * r + 1];
     }
     free(both);
+    g_wt[WT_ALLGATHER] += PMPI_Wtime() - t_ag0;
 
     // spanning communicators get a zero-size key window: the app only uses
     // the handle for shared_query/free, and registering device memory with
     // the MPI library across nodes is exactly what we are bypassing
-    int rc = ranks_span_nodes(comm)
+    const bool spans = ranks_span_nodes(comm);
+    int rc;
+    WT_ADD(WT_MPIWIN, rc = spans
                  ? PMPI_Win_create(NULL, 0, disp, info, comm, win)
-                 : PMPI_Win_create(base, size, disp, info, comm, win);
+                 : PMPI_Win_create(base, size, disp, info, comm, win));
     if (rc != MPI_SUCCESS) PMPI_Abort(comm, rc);
 
     auto* m = new WinMeta();
@@ -445,10 +516,14 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     if (!info_has_cuda(info))
         return PMPI_Win_allocate(size, disp_unit, info, comm, baseptr, win);
 
+    WtScope wt_scope;
     if (ranks_span_nodes(comm)) {
 #if CUDA_VERSION >= 12040
-        int ok = fabric_supported() ? 1 : 0, allok = 0;
-        PMPI_Allreduce(&ok, &allok, 1, MPI_INT, MPI_MIN, comm);
+        int ok = 0, allok = 0;
+        WT_ADD(WT_CHECKS, {
+            ok = fabric_supported() ? 1 : 0;
+            PMPI_Allreduce(&ok, &allok, 1, MPI_INT, MPI_MIN, comm);
+        });
         if (allok)
             return fabric_win_allocate(size, disp_unit, info, comm, baseptr, win);
 #endif
@@ -459,7 +534,9 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
     }
 
     void* d_ptr;
-    if (cudaMalloc(&d_ptr, size) != cudaSuccess) {
+    cudaError_t merr;
+    WT_ADD(WT_ALLOC, merr = cudaMalloc(&d_ptr, size));
+    if (merr != cudaSuccess) {
         // We report the failure through the MPI return code, so clear it
         // rather than leaving it for the app's next kernel launch to trip over.
         cudaGetLastError();
@@ -719,6 +796,16 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     m->dev_handle = dev;
     *device_win = (MPI_Win)dev;
     return MPI_SUCCESS;
+}
+
+// Not an MPI routine: lets mpi-intercept/bench_win_setup.cu read the phase
+// times of this rank's most recent window construction (see CONSTRUCTION
+// TIMERS). Copies up to n of them, in seconds, and returns how many exist.
+int winipc_setup_times(double* t, int n)
+{
+    const int k = n < WT_NFIELDS ? n : WT_NFIELDS;
+    for (int i = 0; i < k; i++) t[i] = g_wt[i];
+    return WT_NFIELDS;
 }
 
 } // extern "C"
