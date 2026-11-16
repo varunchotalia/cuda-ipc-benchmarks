@@ -530,7 +530,9 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
         LOG("window spans nodes without fabric support: same-node peers map "
             "via CUDA IPC; shared_query reports remote peers as unavailable "
             "(size 0) so the app can fall back to MPI for them");
-        // fall through: legacy per-peer IPC with lazy opens
+        // fall through: per-peer CUDA IPC. The delivery probe opens every peer
+        // at window construction; only with WINIPC_VERIFY_PEERS=0 are peers
+        // opened lazily, in shared_query.
     }
 
     void* d_ptr;
