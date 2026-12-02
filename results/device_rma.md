@@ -150,8 +150,9 @@ Caveats: one run, one node, same device only, timed from one thread.
   boundary. In September (jobs 92211, 92654; `island_cross_boundary.md`)
   no cross-island write on this node arrived. So the node's behaviour
   appears to have changed, and it no longer gives us an unreachable peer to
-  test with. Job 959275 (raw CUDA IPC recheck plus `nvidia-smi topo -m`) is
-  queued to confirm.
+  test with. The recheck (raw CUDA IPC plus `nvidia-smi topo -m`) was first
+  queued as job 959275, which was cancelled before it ran; it is now job
+  19797771.
 - Get at warp scope, many blocks at once, overhead between two GPUs,
   inter-node.
 
@@ -181,3 +182,23 @@ InfiniBand NIC (400 Gb/s on h200x8-03, 200 Gb/s on the others).
 
 The kernels on these nodes do export dma-buf symbols. Whether a dma-buf route
 could stand in for `nvidia_peermem` here has not been checked.
+
+### Update, December 1: `nvidia_peermem` is now loaded
+
+After we asked the admins, it is loaded on every node checked, with
+`PeerMappingOverride=1` set:
+
+| Node | `nvidia_peermem` | Driver `RegistryDwords` |
+|---|---|---|
+| h200x4-01, -02, -03, -04 | loaded | `PeerMappingOverride=1;` |
+| b40x4-02, -05 | loaded | `PeerMappingOverride=1;` |
+
+Jobs 19797803-19797808 (`lsmod`, `modinfo`, `/etc/modules-load.d`, driver
+params). The h200x8 nodes were not checked.
+
+On every node except h200x4-03 the file that loads the module at boot,
+`/etc/modules-load.d/nvidia-peermem.conf`, exists only as a `.bak` copy. The
+module is loaded now but may not come back after a reboot.
+
+The IBGDA half of the probe above has not been rerun yet, so GDAKI working
+here is still unconfirmed.
