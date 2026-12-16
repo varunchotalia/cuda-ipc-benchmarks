@@ -30,7 +30,7 @@ REPO="${REPO:-/lustre/nvwulf/home/vchotalia/mpiwrap}"
 mkdir -p "$REPO/build"   # the mpicxx fallback writes here too, and cmake may
                          # never run to create it
 
-echo "--- building libmpiwrap.so ($(git -C "$REPO" log -1 --format='%h %s' -- mpi-intercept/mpiwrap_ipc.cc)) ---"
+echo "--- building libmpiwrap.so ($(git -C "$REPO" log -1 --format='%h %s' -- mpi-intercept/mpiwrap_ipc.cc mpi-intercept/winipc)) ---"
 
 if command -v cmake >/dev/null 2>&1 && cmake -S "$REPO" -B "$REPO/build" >/dev/null 2>&1 \
    && cmake --build "$REPO/build" --target mpiwrap -j 8 >/dev/null 2>&1 \

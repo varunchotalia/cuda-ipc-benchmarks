@@ -56,7 +56,10 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 │
 ├── mpi-intercept/                  # WinIPC: MPI interposer for transparent CUDA IPC
 │   ├── mpiwrap_ipc.cc                 # Intercepts MPI_Win_create/allocate/shared_query/free;
-│   │                                  #   CUDA IPC on-node, CUDA fabric handles across NVLink nodes
+│   │                                  #   CUDA IPC on-node, CUDA fabric handles across NVLink nodes;
+│   │                                  #   only #includes the parts in winipc/
+│   ├── winipc/                        # common.h, fabric.cc, probe.cc, gdaki.cc, mpi_win.cc,
+│   │                                  #   extensions.cc: the interposer, one part per file
 │   ├── test_ipc_win.cu                # Standalone interposer sanity check (see root CMakeLists.txt)
 │   ├── bench_ipc.cu                    #   raw IPC-window bandwidth/latency/atomics microbenchmark
 │   └── bench_kernels.cu                #   GPU kernels used by bench_ipc.cu

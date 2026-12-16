@@ -51,7 +51,7 @@ static int g_rank = 0, g_size = 1;
         }                                                                    \
     } while (0)
 
-// Same order as the enum in mpiwrap_ipc.cc (CONSTRUCTION TIMERS).
+// Same order as the enum in winipc/common.h (CONSTRUCTION TIMERS).
 enum { WT_TOTAL, WT_CHECKS, WT_ALLOC, WT_EXPORT, WT_ALLGATHER, WT_MPIWIN,
        WT_OPEN, WT_VERIFY, WT_NFIELDS };
 static const char* WT_NAMES[WT_NFIELDS] = {

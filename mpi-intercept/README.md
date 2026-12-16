@@ -133,7 +133,8 @@ The `stubs` directory is only needed on machines without a GPU driver, such as l
 
 | File | Contents |
 |---|---|
-| `mpiwrap_ipc.cc` | The interposer |
+| `mpiwrap_ipc.cc` | The interposer: includes the parts in `winipc/` (one translation unit) |
+| `winipc/` | `common.h` (window metadata, timers, helpers), `fabric.cc`, `probe.cc`, `gdaki.cc`, `mpi_win.cc` (intercepted MPI calls), `extensions.cc` (device handle and hooks) |
 | `mpiw_dev_win.h`, `mpiw_device.cuh` | Device-side window and `MPIX_Put`/`Get`/`Win_flush_all` |
 | `test_ipc_win.cu`, `bench_ipc.cu` | Sanity check: bandwidth, latency and atomics between 2 GPUs |
 | `test_device_rma.cu`, `bench_device_rma.cu` | Device RMA test and benchmark |

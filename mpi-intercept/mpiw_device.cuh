@@ -5,7 +5,7 @@
 // -lnvshmem_host) to also reach peers on other nodes: windows that span nodes
 // then come from NVSHMEM's symmetric heap and remote peers go through the
 // NIC, posted by the GPU thread itself (NVSHMEM IBGDA). See
-// mpiwrap_ipc.cc (GDAKI WINDOWS) for the conditions.
+// winipc/gdaki.cc for the conditions.
 #pragma once
 #include <mpi.h>
 #include <stdint.h>
