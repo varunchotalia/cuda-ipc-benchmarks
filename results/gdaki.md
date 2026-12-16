@@ -8,7 +8,7 @@ nvwulf h200x4 nodes, CUDA 12.8, NVSHMEM from HPC SDK 25.3, Open MPI 4.1.8.
 
 ## Correctness
 
-- Test: `mpi-intercept/test_gdaki_rma.cu`, run by `scripts/run_gdaki_rma.sbatch`.
+- Test: `mpi-intercept/tests/test_gdaki_rma.cu`, run by `scripts/run_gdaki_rma.sbatch`.
 - Each run: put + flush at thread, warp and block scope; get at each scope; a
   flag test (data, flush, flag; the target spins on the flag); put/get from a
   registered `cudaMalloc` buffer; an out-of-range target displacement.
@@ -27,7 +27,7 @@ After a barrier was added, it passed.
 
 ## Speed: GPU-initiated vs host MPI
 
-- Benchmark: `mpi-intercept/bench_gdaki.cu`, run by `scripts/run_bench_gdaki.sbatch`.
+- Benchmark: `mpi-intercept/bench/bench_gdaki.cu`, run by `scripts/run_bench_gdaki.sbatch`.
 - Setup: 2 nodes, 1 GPU each. A ping-pong; one-way = round trip / 2.
 - Each case is the median of 5 timed runs, and the whole job runs twice in
   opposite orders.

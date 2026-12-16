@@ -8,7 +8,7 @@
 #SBATCH --output=/lustre/nvwulf/home/vchotalia/mpiwrap/logs/bench_gdaki_%j.out
 
 # Two nodes, one GPU each: GDAKI vs the same kernel through NVSHMEM's CPU
-# proxy vs the host MPI path (see mpi-intercept/bench_gdaki.cu). Submit with a
+# proxy vs the host MPI path (see mpi-intercept/bench/bench_gdaki.cu). Submit with a
 # snapshot of the sources, so edits made while the job waits cannot leak in:
 #   S=build/gdaki_src_$(date +%Y%m%d_%H%M%S); mkdir -p $S
 #   cp -r mpi-intercept $S/; git rev-parse HEAD > $S/HEAD; git diff > $S/diff
@@ -42,7 +42,7 @@ I=$SRC/mpi-intercept
 mpicxx -O2 -fPIC -shared -I"$CUDA_HOME/include" "$I/mpiwrap_ipc.cc" -o libmpiwrap.so \
     -L"$CUDA_HOME/lib64" -lcudart -lcuda || { echo "FATAL: interposer build"; exit 1; }
 nvcc -O3 -std=c++17 -rdc=true -gencode arch=compute_90,code=sm_90 -DMPIW_GDAKI \
-    -I"$I" -I"$N/include" $MPI_INC "$I/bench_gdaki.cu" "$N/lib/libnvshmem_device.a" \
+    -I"$I" -I"$N/include" $MPI_INC "$I/bench/bench_gdaki.cu" "$N/lib/libnvshmem_device.a" \
     -o bench_gdaki "$WORK/libmpiwrap.so" -Xlinker -rpath="$WORK" \
     -L"$N/lib" -lnvshmem_host $MPI_LIB -lcuda || { echo "FATAL: bench build"; exit 1; }
 md5sum libmpiwrap.so bench_gdaki

@@ -9,7 +9,7 @@
 #SBATCH --output=island_p2p_test_%j.out
 
 # Minimal reproducer for the cross-island silent write loss. See the header of
-# mpi-intercept/test_island_p2p.cu. Raw CUDA IPC only -- no interposer -- so a
+# mpi-intercept/tests/test_island_p2p.cu. Raw CUDA IPC only -- no interposer -- so a
 # failure here is CUDA behaviour on this topology rather than a WinIPC bug.
 
 set -uo pipefail
@@ -23,7 +23,7 @@ echo ""
 echo "### NVLink topology ###"
 nvidia-smi topo -m 2>&1 | head -12
 
-nvcc -O3 -gencode arch=compute_90,code=sm_90 mpi-intercept/test_island_p2p.cu \
+nvcc -O3 -gencode arch=compute_90,code=sm_90 mpi-intercept/tests/test_island_p2p.cu \
      -o /tmp/island_p2p -lmpi -I$MPI_HOME/include -L$MPI_HOME/lib \
      || { echo "BUILD FAILED"; exit 1; }
 

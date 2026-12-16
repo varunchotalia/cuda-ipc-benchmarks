@@ -8,7 +8,7 @@
 #SBATCH --output=/lustre/nvwulf/home/vchotalia/mpiwrap/logs/gdaki_rma_%j.out
 
 # Device-initiated RMA to peers on other nodes (GDAKI, via NVSHMEM IBGDA):
-# mpi-intercept/test_gdaki_rma.cu. Submit with a snapshot of the sources, so
+# mpi-intercept/tests/test_gdaki_rma.cu. Submit with a snapshot of the sources, so
 # edits made while the job waits in the queue do not leak in:
 #   S=build/gdaki_src_$(date +%Y%m%d_%H%M%S); mkdir -p $S
 #   cp -r mpi-intercept $S/; git rev-parse HEAD > $S/HEAD; git diff > $S/diff
@@ -48,11 +48,11 @@ I=$SRC/mpi-intercept
 mpicxx -O2 -fPIC -shared -I"$CUDA_HOME/include" "$I/mpiwrap_ipc.cc" -o libmpiwrap.so \
     -L"$CUDA_HOME/lib64" -lcudart -lcuda || { echo "FATAL: interposer build"; exit 1; }
 nvcc -O3 -std=c++17 -rdc=true -gencode arch=compute_90,code=sm_90 -DMPIW_GDAKI \
-    -I"$I" -I"$N/include" $MPI_INC "$I/test_gdaki_rma.cu" "$N/lib/libnvshmem_device.a" \
+    -I"$I" -I"$N/include" $MPI_INC "$I/tests/test_gdaki_rma.cu" "$N/lib/libnvshmem_device.a" \
     -o test_gdaki_rma "$WORK/libmpiwrap.so" -Xlinker -rpath="$WORK" \
     -L"$N/lib" -lnvshmem_host $MPI_LIB -lcuda || { echo "FATAL: gdaki test build"; exit 1; }
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 -I"$I" $MPI_INC \
-    "$I/test_device_rma.cu" -o test_device_rma "$WORK/libmpiwrap.so" \
+    "$I/tests/test_device_rma.cu" -o test_device_rma "$WORK/libmpiwrap.so" \
     -Xlinker -rpath="$WORK" $MPI_LIB -lcuda || { echo "FATAL: device test build"; exit 1; }
 md5sum libmpiwrap.so test_gdaki_rma test_device_rma
 

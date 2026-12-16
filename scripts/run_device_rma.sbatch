@@ -8,7 +8,7 @@
 #SBATCH --output=/lustre/nvwulf/home/vchotalia/mpiwrap/logs/device_rma_%j.out
 
 # Device-initiated Put/Get through MPIX_Win_get_device_handle
-# (mpi-intercept/test_device_rma.cu). Builds the interposer and the test
+# (mpi-intercept/tests/test_device_rma.cu). Builds the interposer and the test
 # first, so a compile error shows up in the first minute.
 #
 # Default: one H200 node, np=2 and np=4.
@@ -32,7 +32,7 @@ MPIWRAP=$MPIWRAP_LIB
 echo "--- building test_device_rma ---"
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 \
      -I mpi-intercept $(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ') \
-     mpi-intercept/test_device_rma.cu -o build/test_device_rma \
+     mpi-intercept/tests/test_device_rma.cu -o build/test_device_rma \
      "$MPIWRAP" -Xlinker -rpath="$(dirname "$MPIWRAP")" \
      $(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi -lcuda || {
     echo "FATAL: test build failed"; exit 1; }

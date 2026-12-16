@@ -22,7 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include "mpiw_device.cuh"
+#include "../mpiw_device.cuh"
 
 #define K 1024   // doubles per region
 

@@ -48,7 +48,7 @@ mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include mpi-intercept/mpiwrap_ipc.cc \
 MPI_INC=$(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ')
 MPI_LIB="$(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi"
 nvcc -O2 -std=c++17 -gencode arch=compute_90,code=sm_90 $MPI_INC \
-    mpi-intercept/bench_win_setup.cu -o bench_win_setup $MPI_LIB -ldl \
+    mpi-intercept/bench/bench_win_setup.cu -o bench_win_setup $MPI_LIB -ldl \
   || { echo "FAIL: benchmark build"; exit 1; }
 md5sum libmpiwrap.so bench_win_setup
 

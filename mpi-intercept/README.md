@@ -136,6 +136,8 @@ The `stubs` directory is only needed on machines without a GPU driver, such as l
 | `mpiwrap_ipc.cc` | The interposer: includes the parts in `winipc/` (one translation unit) |
 | `winipc/` | `common.h` (window metadata, timers, helpers), `fabric.cc`, `probe.cc`, `gdaki.cc`, `mpi_win.cc` (intercepted MPI calls), `extensions.cc` (device handle and hooks) |
 | `mpiw_dev_win.h`, `mpiw_device.cuh` | Device-side window and `MPIX_Put`/`Get`/`Win_flush_all` |
-| `test_ipc_win.cu`, `bench_ipc.cu` | Sanity check: bandwidth, latency and atomics between 2 GPUs |
-| `test_device_rma.cu`, `bench_device_rma.cu` | Device RMA test and benchmark |
-| `test_island_p2p.cu` | Shows the cross-island store failure on H200 NVL |
+| `tests/test_ipc_win.cu`, `bench/bench_ipc.cu`, `bench/bench_kernels.cu` | Sanity check: bandwidth, latency and atomics between 2 GPUs |
+| `tests/test_device_rma.cu`, `bench/bench_device_rma.cu` | Device RMA test and benchmark |
+| `tests/test_gdaki_rma.cu`, `bench/bench_gdaki.cu` | Inter-node device RMA test, and GDAKI vs host MPI |
+| `bench/bench_win_setup.cu` | Window construction cost |
+| `tests/test_island_p2p.cu` | Shows the cross-island store failure on H200 NVL |

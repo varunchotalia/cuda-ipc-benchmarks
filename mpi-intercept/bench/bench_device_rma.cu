@@ -30,7 +30,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include "mpiw_device.cuh"
+#include "../mpiw_device.cuh"
 
 #define NSLOTS 64     // operations cycle through this many slots of the window
 #define MAXB   4096          // largest message in the first table, bytes

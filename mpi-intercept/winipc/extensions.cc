@@ -132,7 +132,7 @@ void winipc_register_gdaki(const mpiw_gdaki_ops* ops)
              MPIW_GDAKI_OPS_VERSION);
 }
 
-// Not an MPI routine: lets mpi-intercept/bench_win_setup.cu read the phase
+// Not an MPI routine: lets mpi-intercept/bench/bench_win_setup.cu read the phase
 // times of this rank's most recent window construction (see CONSTRUCTION
 // TIMERS). Copies up to n of them, in seconds, and returns how many exist.
 int winipc_setup_times(double* t, int n)

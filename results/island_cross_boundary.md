@@ -9,7 +9,7 @@ inside one island and the 8-rank LULESH ran on -03.
 
 ## 1. The platform behaviour, measured directly
 
-Job 92211 ran `mpi-intercept/test_island_p2p.cu` -- raw CUDA IPC, no
+Job 92211 ran `mpi-intercept/tests/test_island_p2p.cu` -- raw CUDA IPC, no
 interposer, no benchmark. Every rank publishes a handle, writes a sentinel into
 every peer it can open, and after a barrier reports what actually arrived.
 

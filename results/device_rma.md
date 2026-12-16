@@ -7,7 +7,7 @@ First cut of the device API from the MPI RMA working group proposal
   window's per-rank peer table into device memory (`mpi-intercept/mpiw_dev_win.h`).
 - `MPIX_Put`, `MPIX_Get` and `MPIX_Win_flush_all` with a thread/warp/block
   scope (`mpi-intercept/mpiw_device.cuh`).
-- Test: `mpi-intercept/test_device_rma.cu`, run by `scripts/run_device_rma.sbatch`.
+- Test: `mpi-intercept/tests/test_device_rma.cu`, run by `scripts/run_device_rma.sbatch`.
 
 ## Intra-node test: job 957153, PASS
 
@@ -43,7 +43,7 @@ It also checks these error returns:
 
 ## Overhead and cost of acting as a group: job 2337920
 
-`mpi-intercept/bench_device_rma.cu`, run by `scripts/run_device_rma_bench.sbatch`.
+`mpi-intercept/bench/bench_device_rma.cu`, run by `scripts/run_device_rma_bench.sbatch`.
 Node h200x4-01, one H200, np=1, so every operation targets the rank's own
 window (same device). Commit `8614db9`.
 

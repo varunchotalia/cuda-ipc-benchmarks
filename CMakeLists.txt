@@ -55,15 +55,15 @@ target_link_libraries(mpiwrap PRIVATE MPI::MPI_CXX CUDA::cudart CUDA::cuda_drive
 # the cross-node fabric-handle path (that's only reachable through
 # MPI_Win_allocate on a communicator spanning nodes, i.e. lulesh_mpiwrap /
 # lulesh_mpiwrap_rp). It proves the interposer works, not that fabric does.
-add_executable(test_ipc_win mpi-intercept/test_ipc_win.cu
-                            mpi-intercept/bench_ipc.cu
-                            mpi-intercept/bench_kernels.cu)
+add_executable(test_ipc_win mpi-intercept/tests/test_ipc_win.cu
+                            mpi-intercept/bench/bench_ipc.cu
+                            mpi-intercept/bench/bench_kernels.cu)
 target_link_libraries(test_ipc_win PRIVATE MPI::MPI_CXX CUDA::cudart)
 
 # Window construction cost: plain MPI window vs hand-written CUDA IPC vs
 # WinIPC. Run the winipc mode under LD_PRELOAD=libmpiwrap.so; it reads the
 # interposer's phase timers through dlsym.
-add_executable(bench_win_setup mpi-intercept/bench_win_setup.cu)
+add_executable(bench_win_setup mpi-intercept/bench/bench_win_setup.cu)
 target_link_libraries(bench_win_setup PRIVATE MPI::MPI_CXX CUDA::cudart
                                               ${CMAKE_DL_LIBS})
 target_include_directories(mpiwrap PRIVATE ${CUDAToolkit_INCLUDE_DIRS})

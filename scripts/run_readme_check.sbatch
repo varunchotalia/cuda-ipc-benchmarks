@@ -58,7 +58,7 @@ echo ""; echo "######## 3. Device RMA ########"
 MPI_INC=$(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ')
 MPI_LIB="$(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi"
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 -I mpi-intercept $MPI_INC \
-    mpi-intercept/test_device_rma.cu -o test_device_rma \
+    mpi-intercept/tests/test_device_rma.cu -o test_device_rma \
     $PWD/libmpiwrap.so -Xlinker -rpath=$PWD $MPI_LIB -lcuda \
   || { echo "FAIL: test_device_rma build"; OK=0; }
 if [ -x test_device_rma ]; then

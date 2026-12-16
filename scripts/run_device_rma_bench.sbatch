@@ -9,7 +9,7 @@
 
 # Overhead of MPIX_Put/MPIX_Get over raw pointer access, on the same device
 # (np=1, so every rank targets its own window). See the header of
-# mpi-intercept/bench_device_rma.cu for what raw / ct / rt mean.
+# mpi-intercept/bench/bench_device_rma.cu for what raw / ct / rt mean.
 #
 # Two GPUs, target = the neighbour over NVLink:
 #   sbatch -p h200x4 --ntasks=2 --gpus=2 scripts/run_device_rma_bench.sbatch
@@ -30,7 +30,7 @@ MPIWRAP=$MPIWRAP_LIB
 echo "--- building bench_device_rma ---"
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 \
      -I mpi-intercept $(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ') \
-     mpi-intercept/bench_device_rma.cu -o build/bench_device_rma \
+     mpi-intercept/bench/bench_device_rma.cu -o build/bench_device_rma \
      "$MPIWRAP" -Xlinker -rpath="$(dirname "$MPIWRAP")" \
      $(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi -lcuda || {
     echo "FATAL: bench build failed"; exit 1; }

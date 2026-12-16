@@ -50,7 +50,7 @@ static std::map<MPI_Win, WinMeta*> g_wins;
 // CONSTRUCTION TIMERS
 // ============================================================================
 // Wall time, in seconds, of each phase of the most recent window construction
-// on this rank. Read by mpi-intercept/bench_win_setup.cu through
+// on this rank. Read by mpi-intercept/bench/bench_win_setup.cu through
 // winipc_setup_times() (looked up with dlsym, so the benchmark also runs
 // without the interposer). Costs a few PMPI_Wtime calls per construction.
 // Keep this list in step with the copy in bench_win_setup.cu.

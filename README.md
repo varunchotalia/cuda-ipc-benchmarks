@@ -60,9 +60,12 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 │   │                                  #   only #includes the parts in winipc/
 │   ├── winipc/                        # common.h, fabric.cc, probe.cc, gdaki.cc, mpi_win.cc,
 │   │                                  #   extensions.cc: the interposer, one part per file
-│   ├── test_ipc_win.cu                # Standalone interposer sanity check (see root CMakeLists.txt)
-│   ├── bench_ipc.cu                    #   raw IPC-window bandwidth/latency/atomics microbenchmark
-│   └── bench_kernels.cu                #   GPU kernels used by bench_ipc.cu
+│   ├── mpiw_dev_win.h, mpiw_device.cuh  # Device-side window: MPIX_Put/Get/Win_flush_all
+│   ├── tests/                         # test_ipc_win.cu (interposer sanity check, see root
+│   │                                  #   CMakeLists.txt), device RMA and GDAKI tests,
+│   │                                  #   cross-island store test
+│   └── bench/                         # bench_ipc.cu + bench_kernels.cu (IPC-window bandwidth/
+│                                      #   latency/atomics), device RMA, GDAKI, window setup
 │
 ├── plots/                          # Paper figures (PDF) and their generators
 │   ├── make_transpose_plots.py        #   Fig. 3

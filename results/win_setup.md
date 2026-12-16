@@ -1,7 +1,7 @@
 # Window construction cost: job 11680410 (November 2026)
 
 How long it takes to build a window once, before any communication.
-`mpi-intercept/bench_win_setup.cu`, run by `scripts/run_win_setup.sbatch`.
+`mpi-intercept/bench/bench_win_setup.cu`, run by `scripts/run_win_setup.sbatch`.
 Node h200x8-03 (H200 SXM, NVSwitch, every GPU pair reachable), np=4,
 commit `17cd68e`. Three trials; each mode runs in its own process per trial.
 
