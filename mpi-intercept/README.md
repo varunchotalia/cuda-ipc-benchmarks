@@ -22,6 +22,28 @@ which kernels can load from and store to.
 
 All other MPI calls go to the real MPI library unchanged.
 
+## Device RMA across nodes (GDAKI)
+
+Compile the application with `-DMPIW_GDAKI` and `-rdc=true`, and link
+NVSHMEM (`libnvshmem_device.a`, `-lnvshmem_host`). Then a `cuda_ipc=1`
+window from `MPI_Win_allocate` that spans nodes, on a communicator congruent
+with `MPI_COMM_WORLD`, comes from NVSHMEM's symmetric heap. Its device handle
+reaches every peer:
+
+- **Same-node peers** that NVSHMEM maps over NVLink and that pass the delivery
+  probe use plain loads and stores.
+- **Every other peer** goes through the NIC, posted by the GPU thread itself
+  (NVSHMEM IBGDA, no CPU proxy). `MPIX_Win_flush_all` then waits for the NIC.
+- **`MPI_Win_shared_query`** reports NIC-only peers as unavailable (size 0),
+  since there is no pointer to them.
+- **The heap is symmetric:** every rank allocates the largest size any rank
+  asked for.
+
+NVSHMEM has to be initialised from the application's own binary. So the
+header registers callbacks with the interposer at load time, and the
+interposer calls NVSHMEM only through them. Results are in
+[results/gdaki.md](../results/gdaki.md).
+
 ## Peers that can't be reached
 
 Following MPI 4.1 §13.2.3, `MPI_Win_shared_query` reports such a peer as
@@ -72,7 +94,8 @@ LD_PRELOAD=/path/to/libmpiwrap.so mpirun -np 4 ./app
   window has size 0. `MPI_Put`/`MPI_Get` on it do not reach the GPU memory.
 - **Fabric handles require `MPI_Win_allocate`** (VMM memory) and a running
   IMEX daemon. `MPI_Win_create` over a `cudaMalloc` pointer is same-node IPC only.
-- **The device handle** supports same-node IPC windows only, not fabric ones.
+- **The device handle** supports same-node IPC windows and GDAKI windows
+  (above), not fabric ones.
   The device RMA supports contiguous predefined datatypes only, using
   standard-ABI handles (`MPIX_ABI_DOUBLE`, etc.).
 - At window creation, a failed IPC handle export or fabric allocation calls
@@ -84,6 +107,7 @@ LD_PRELOAD=/path/to/libmpiwrap.so mpirun -np 4 ./app
 | Variable | Effect |
 |---|---|
 | `WINIPC_DISABLE_FABRIC=1` | Use per-peer IPC with MPI fallback even on fabric-capable hardware. `MPIWRAP_DISABLE_FABRIC` still works. |
+| `WINIPC_GDAKI=0` / `force` | Off: never use GDAKI. Force: use it even for windows on one node (for testing NIC loopback). Default: only for windows that span nodes, and only if the app was built with `-DMPIW_GDAKI`. |
 | `WINIPC_VERIFY_PEERS=0` | Skip the delivery probe. Only use it to reproduce results from before the probe was added. |
 
 Log lines are written to stderr and start with `[winipc]`.

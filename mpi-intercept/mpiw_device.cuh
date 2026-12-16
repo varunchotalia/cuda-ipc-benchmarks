@@ -1,8 +1,69 @@
 // mpiw_device.cuh - device-initiated RMA for WinIPC windows (first cut)
+//
+// Same-node peers are reached with plain loads and stores over NVLink.
+// Compile with -DMPIW_GDAKI (and -rdc=true, linking libnvshmem_device.a and
+// -lnvshmem_host) to also reach peers on other nodes: windows that span nodes
+// then come from NVSHMEM's symmetric heap and remote peers go through the
+// NIC, posted by the GPU thread itself (NVSHMEM IBGDA). See
+// mpiwrap_ipc.cc (GDAKI WINDOWS) for the conditions.
 #pragma once
 #include <mpi.h>
 #include <stdint.h>
 #include "mpiw_dev_win.h"
+
+#ifdef MPIW_GDAKI
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <nvshmem.h>
+#include <nvshmemx.h>
+
+// ----------------------------------------------------------------------------
+// NVSHMEM host callbacks for the interposer. They must be compiled into the
+// application: NVSHMEM's init wrapper and device state come from
+// libnvshmem_device.a, which only the app's nvcc -rdc link pulls in. A
+// constructor hands them over before main(); without the interposer loaded
+// the dlsym finds nothing and this does nothing.
+// ----------------------------------------------------------------------------
+static int mpiw_gdaki_init(MPI_Comm world) {
+  // IBGDA is the GDAKI transport. Without it NVSHMEM's IB path is IBRC, which
+  // relays every GPU request through a CPU proxy thread. A value set by the
+  // user wins (overwrite = 0).
+  setenv("NVSHMEM_IB_ENABLE_IBGDA", "1", 0);
+  static MPI_Comm comm;   // NVSHMEM keeps the pointer during init
+  comm = world;
+  nvshmemx_init_attr_t attr = NVSHMEMX_INIT_ATTR_INITIALIZER;
+  attr.mpi_comm = &comm;
+  return nvshmemx_init_attr(NVSHMEMX_INIT_WITH_MPI_COMM, &attr);
+}
+static void *mpiw_gdaki_alloc(size_t bytes) { return nvshmem_malloc(bytes); }
+static void  mpiw_gdaki_release(void *p) { nvshmem_free(p); }
+static void *mpiw_gdaki_ptr(const void *sym, int pe) { return nvshmem_ptr(sym, pe); }
+static int   mpiw_gdaki_my_pe(void) { return nvshmem_my_pe(); }
+static void  mpiw_gdaki_finalize(void) { nvshmem_finalize(); }
+
+static const struct mpiw_gdaki_ops mpiw_gdaki_ops_v = {
+  MPIW_GDAKI_OPS_VERSION, mpiw_gdaki_init, mpiw_gdaki_alloc, mpiw_gdaki_release,
+  mpiw_gdaki_ptr, mpiw_gdaki_my_pe, mpiw_gdaki_finalize,
+};
+
+__attribute__((constructor)) static void mpiw_gdaki_register(void) {
+  typedef void (*reg_fn)(const struct mpiw_gdaki_ops *);
+  reg_fn reg = (reg_fn)dlsym(RTLD_DEFAULT, "winipc_register_gdaki");
+  if (reg) reg(&mpiw_gdaki_ops_v);
+}
+
+// Origin buffers of NIC transfers (the source of a Put, the destination of a
+// Get) must be known to the NIC too: either inside a GDAKI window, or
+// registered with this after the first GDAKI window exists and unregistered
+// before they are freed. Returns MPI_SUCCESS or MPI_ERR_OTHER.
+static inline int MPIX_Gdaki_register_buffer(void *addr, size_t bytes) {
+  return nvshmemx_buffer_register(addr, bytes) == 0 ? MPI_SUCCESS : MPI_ERR_OTHER;
+}
+static inline int MPIX_Gdaki_unregister_buffer(void *addr) {
+  return nvshmemx_buffer_unregister(addr) == 0 ? MPI_SUCCESS : MPI_ERR_OTHER;
+}
+#endif /* MPIW_GDAKI */
 
 // ----------------------------------------------------------------------------
 // Predefined datatypes, as the MPI standard ABI encodes them
@@ -92,25 +153,34 @@ mpix_copy(char *dst, const char *src, size_t bytes, unsigned me, unsigned n) {
   }
 }
 
-// Checks shared by Put and Get. On success, *addr is the target address in
-// this process's address space and *bytes the transfer size.
+// Checks shared by Put and Get. On success *bytes is the transfer size, and
+// *tran says how to reach the target: for IPC, *addr is the target address in
+// this process's address space; for NIC, *addr is the symmetric address (my
+// own heap base + offset) that NVSHMEM translates on the target PE.
 __device__ __forceinline__ int
 mpix_resolve(int origin_count, MPI_Datatype origin_datatype,
              int target_rank, MPI_Aint target_disp,
              int target_count, MPI_Datatype target_datatype,
-             const mpiw_dev_win *w, int scope, char **addr, size_t *bytes) {
+             const mpiw_dev_win *w, int scope, char **addr, size_t *bytes,
+             int *tran) {
   if (scope < MPIX_SCOPE_THREAD || scope > MPIX_SCOPE_BLOCK) return MPI_ERR_ARG;
   int esize = MPIX_ABI_Type_size(origin_datatype);
   if (esize < 0 || target_datatype != origin_datatype) return MPI_ERR_TYPE;
   if (origin_count < 0 || target_count != origin_count) return MPI_ERR_COUNT;
   if (target_rank < 0 || target_rank >= w->comm_size) return MPI_ERR_RANK;
-  if (w->transport[target_rank] != MPIX_TRANSPORT_IPC)  // unreachable, as in
-    return MPI_ERR_OTHER;                               // host shared_query
+  *tran = w->transport[target_rank];
+#ifdef MPIW_GDAKI
+  if (*tran != MPIX_TRANSPORT_IPC && *tran != MPIX_TRANSPORT_NIC)
+#else
+  if (*tran != MPIX_TRANSPORT_IPC)   // a NIC peer needs -DMPIW_GDAKI
+#endif
+    return MPI_ERR_OTHER;            // unreachable, as in host shared_query
   MPI_Aint off = target_disp * w->disp_unit[target_rank];
   *bytes = (size_t)origin_count * esize;
   if (target_disp < 0 || off + (MPI_Aint)*bytes > w->peer_size[target_rank])
     return MPI_ERR_RMA_RANGE;
-  *addr = w->peer_base[target_rank] + off;
+  *addr = (*tran == MPIX_TRANSPORT_IPC ? w->peer_base[target_rank] : w->sym_base)
+          + off;
   return MPI_SUCCESS;
 }
 
@@ -123,11 +193,21 @@ __device__ __forceinline__ int
 MPIX_Put(const void *origin_addr, int origin_count, MPI_Datatype origin_datatype,
          int target_rank, MPI_Aint target_disp, int target_count,
          MPI_Datatype target_datatype, MPI_Win win, int scope) {
-  char *dst; size_t bytes; unsigned me, n;
+  char *dst; size_t bytes; unsigned me, n; int tran;
+  const mpiw_dev_win *w = (const mpiw_dev_win *)win;
   int rc = mpix_resolve(origin_count, origin_datatype, target_rank, target_disp,
-                        target_count, target_datatype,
-                        (const mpiw_dev_win *)win, scope, &dst, &bytes);
+                        target_count, target_datatype, w, scope, &dst, &bytes,
+                        &tran);
   if (rc != MPI_SUCCESS) return rc;
+#ifdef MPIW_GDAKI
+  if (tran == MPIX_TRANSPORT_NIC) {   // the GPU posts the RDMA write itself
+    const int pe = w->pe[target_rank];
+    if (scope == MPIX_SCOPE_BLOCK)     nvshmemx_putmem_nbi_block(dst, origin_addr, bytes, pe);
+    else if (scope == MPIX_SCOPE_WARP) nvshmemx_putmem_nbi_warp(dst, origin_addr, bytes, pe);
+    else                               nvshmem_putmem_nbi(dst, origin_addr, bytes, pe);
+    return MPI_SUCCESS;
+  }
+#endif
   mpix_scope_rank(scope, &me, &n);
   mpix_copy(dst, (const char *)origin_addr, bytes, me, n);  // stores over NVLink
   return MPI_SUCCESS;
@@ -137,11 +217,21 @@ __device__ __forceinline__ int
 MPIX_Get(void *origin_addr, int origin_count, MPI_Datatype origin_datatype,
          int target_rank, MPI_Aint target_disp, int target_count,
          MPI_Datatype target_datatype, MPI_Win win, int scope) {
-  char *src; size_t bytes; unsigned me, n;
+  char *src; size_t bytes; unsigned me, n; int tran;
+  const mpiw_dev_win *w = (const mpiw_dev_win *)win;
   int rc = mpix_resolve(origin_count, origin_datatype, target_rank, target_disp,
-                        target_count, target_datatype,
-                        (const mpiw_dev_win *)win, scope, &src, &bytes);
+                        target_count, target_datatype, w, scope, &src, &bytes,
+                        &tran);
   if (rc != MPI_SUCCESS) return rc;
+#ifdef MPIW_GDAKI
+  if (tran == MPIX_TRANSPORT_NIC) {   // RDMA read, posted by the GPU
+    const int pe = w->pe[target_rank];
+    if (scope == MPIX_SCOPE_BLOCK)     nvshmemx_getmem_nbi_block(origin_addr, src, bytes, pe);
+    else if (scope == MPIX_SCOPE_WARP) nvshmemx_getmem_nbi_warp(origin_addr, src, bytes, pe);
+    else                               nvshmem_getmem_nbi(origin_addr, src, bytes, pe);
+    return MPI_SUCCESS;
+  }
+#endif
   mpix_scope_rank(scope, &me, &n);
   mpix_copy((char *)origin_addr, src, bytes, me, n);        // loads over NVLink
   return MPI_SUCCESS;
@@ -152,11 +242,25 @@ MPIX_Get(void *origin_addr, int origin_count, MPI_Datatype origin_datatype,
 // whole block. Nothing wider than a block. Every thread of the scope calls it.
 // After it returns, Put data is visible at the target and Get data is in the
 // origin buffer for every thread of the scope.
+//
+// Over NVLink the stores are already on their way and a system fence is
+// enough. Over the NIC a Put has only been POSTED; nvshmem_quiet waits for
+// its completion. A warp or block Put may have been posted by any thread of
+// the scope, on whichever NIC queue that thread maps to, so every thread
+// quiets after the scope has synchronized.
 __device__ __forceinline__ int MPIX_Win_flush_all(MPI_Win win, int scope) {
-  (void)win;
   if (scope < MPIX_SCOPE_THREAD || scope > MPIX_SCOPE_BLOCK) return MPI_ERR_ARG;
   __threadfence_system();              // my own loads/stores are done, system-wide
   if (scope == MPIX_SCOPE_WARP)  __syncwarp();      // ...and so are my warp's
   if (scope == MPIX_SCOPE_BLOCK) __syncthreads();   // ...and so are my block's
+#ifdef MPIW_GDAKI
+  if (((const mpiw_dev_win *)win)->nic_peers > 0) {
+    nvshmem_quiet();                   // my NIC operations have completed
+    if (scope == MPIX_SCOPE_WARP)  __syncwarp();
+    if (scope == MPIX_SCOPE_BLOCK) __syncthreads();
+  }
+#else
+  (void)win;
+#endif
   return MPI_SUCCESS;
 }

@@ -17,6 +17,17 @@
 // verify_peer_delivery below) and restores the pre-2026-09-10 behaviour, in
 // which a peer that opens but never delivers is reported as reachable. Use it
 // only to reproduce measurements taken before the probe existed.
+//
+// WINIPC_GDAKI picks when MPI_Win_allocate(cuda_ipc=1) uses GDAKI, i.e. puts
+// the window in NVSHMEM's symmetric heap so device code can reach peers on
+// other nodes through the NIC (see GDAKI WINDOWS below):
+//   unset or 1  when the window spans nodes and fabric handles are not
+//               available (the default)
+//   force       for every cuda_ipc window, even on one node (for testing;
+//               with NVSHMEM_DISABLE_P2P=1 every peer then goes via the NIC)
+//   0           never
+// Either way it needs an app built with -DMPIW_GDAKI and a window
+// communicator congruent with MPI_COMM_WORLD; otherwise it falls back.
 
 #include <cstdio>
 #include <cstdlib>
@@ -51,6 +62,9 @@ struct WinMeta {
     bool fabric = false;
     unsigned long long* fab_sizes = nullptr;              // padded bytes per rank
     CUmemGenericAllocationHandle* fab_handles = nullptr;  // own + imported
+    // GDAKI mode: the window lives in the NVSHMEM symmetric heap
+    bool gdaki = false;
+    int* pes = nullptr;                     // NVSHMEM PE of EACH rank
 };
 
 static std::map<MPI_Win, WinMeta*> g_wins;
@@ -308,7 +322,7 @@ static void verify_peer_delivery_impl(WinMeta* m)
 {
     const char* off = getenv("WINIPC_VERIFY_PEERS");
     if (off && off[0] == '0') return;
-    if (m->size < 2 || !m->handles || !m->opened) return;
+    if (m->size < 2 || !m->opened) return;
 
     const size_t slot_bytes = (size_t)m->size * sizeof(unsigned long long);
 
@@ -355,6 +369,7 @@ static void verify_peer_delivery_impl(WinMeta* m)
     for (int p = 0; p < m->size; p++) {
         if (p == m->rank) continue;
         if (!m->opened[p]) {
+            if (!m->handles) continue;   // GDAKI: no NVLink mapping to try
             void* ptr = nullptr;
             cudaError_t oerr;
             WT_ADD(WT_OPEN, oerr = cudaIpcOpenMemHandle(
@@ -390,7 +405,9 @@ static void verify_peer_delivery_impl(WinMeta* m)
     // Symmetric verdict (see the comment above this function): p is reachable
     // only if my write reached p AND p's write reached me. Rank p computes
     // its verdict for me from the same two bits, so the two always agree.
-    int bad = 0, oneway = 0;
+    // On a GDAKI window only peers that HAD an NVLink mapping were tested;
+    // the rest go through the NIC anyway and are not failures.
+    int bad = 0, oneway = 0, mapped_bad = 0;
     for (int p = 0; p < m->size; p++) {
         if (p == m->rank) continue;
         if (landed[p] != seen[p]) oneway++;
@@ -398,12 +415,19 @@ static void verify_peer_delivery_impl(WinMeta* m)
         if (landed[p]) continue;
         bad++;
         if (m->opened[p]) {   // opened, but not delivering both ways: drop it
-            cudaIpcCloseMemHandle(m->opened[p]);  // so nobody writes through it
+            mapped_bad++;
+            if (m->handles)   // so nobody writes through it
+                cudaIpcCloseMemHandle(m->opened[p]);
             m->opened[p] = nullptr;
         }
     }
     m->reachable = landed;
-    if (bad)
+    if (m->gdaki) {
+        if (mapped_bad)
+            LOG("rank %d: %d same-node peers mapped over NVLink did not "
+                "deliver in both directions; using the NIC for them instead",
+                m->rank, mapped_bad);
+    } else if (bad)
         LOG("rank %d: %d of %d peers did not deliver in both directions (%d "
             "of them in one direction only); reporting them unavailable "
             "(size 0) so the caller falls back to MPI",
@@ -421,6 +445,150 @@ static void verify_peer_delivery(WinMeta* m)
     const double open0 = g_wt[WT_OPEN];
     verify_peer_delivery_impl(m);
     g_wt[WT_VERIFY] += (PMPI_Wtime() - t0) - (g_wt[WT_OPEN] - open0);
+}
+
+// ============================================================================
+// GDAKI WINDOWS
+// ============================================================================
+// GPU-initiated RMA to peers on OTHER nodes. Built on NVSHMEM's IBGDA
+// transport: a GPU thread writes the NIC's work request and rings its doorbell
+// itself, with no CPU proxy. That needs the target memory registered with the
+// NIC on every rank and a remote key per peer, which NVSHMEM's symmetric heap
+// provides, so a GDAKI window is allocated from that heap:
+//
+//  - MPI_Win_allocate only. MPI_Win_create gets the app's own buffer, which
+//    is not in the heap.
+//  - The communicator must be congruent with MPI_COMM_WORLD, because
+//    NVSHMEM's allocation is collective over all PEs.
+//  - Every rank allocates the LARGEST requested size (the heap is symmetric);
+//    bounds checks still use each rank's own size.
+//  - Same-node peers that NVSHMEM maps over NVLink (nvshmem_ptr != NULL) and
+//    that pass the delivery probe keep plain loads/stores; every other peer
+//    goes through the NIC.
+//
+// NVSHMEM itself is called only through g_gdaki_ops, which the app registers
+// (see mpiw_gdaki_ops in mpiw_dev_win.h for why).
+
+static const mpiw_gdaki_ops* g_gdaki_ops = nullptr;
+static bool g_gdaki_inited = false;
+
+enum { GDAKI_OFF, GDAKI_AUTO, GDAKI_FORCE };
+static int gdaki_mode() {
+    const char* v = getenv("WINIPC_GDAKI");
+    if (!v || !*v) return GDAKI_AUTO;
+    if (!strcmp(v, "force")) return GDAKI_FORCE;
+    return v[0] == '0' ? GDAKI_OFF : GDAKI_AUTO;
+}
+
+// Collective over comm; every rank gets the same answer.
+static bool gdaki_usable(MPI_Comm comm) {
+    int cmp = MPI_UNEQUAL;
+    PMPI_Comm_compare(comm, MPI_COMM_WORLD, &cmp);
+    const int have_ops = g_gdaki_ops != nullptr;
+    const int congruent = cmp == MPI_IDENT || cmp == MPI_CONGRUENT;
+    int mine[2] = {have_ops, congruent}, all[2] = {0, 0};
+    PMPI_Allreduce(mine, all, 2, MPI_INT, MPI_MIN, comm);
+    if (all[0] && all[1]) return true;
+    int rank = 0;
+    PMPI_Comm_rank(comm, &rank);
+    if (rank == 0)
+        LOG("GDAKI not used for this window: %s",
+            !all[0] ? "the application was not built with -DMPIW_GDAKI (on "
+                      "at least one rank)"
+                    : "its communicator is not congruent with MPI_COMM_WORLD");
+    return false;
+}
+
+static int gdaki_win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
+                              MPI_Comm comm, void* baseptr, MPI_Win* win)
+{
+    int rank, nprocs;
+    PMPI_Comm_rank(comm, &rank);
+    PMPI_Comm_size(comm, &nprocs);
+
+    // NVSHMEM init (once per process) is counted as allocation time.
+    if (!g_gdaki_inited) {
+        int rc;
+        WT_ADD(WT_ALLOC, rc = g_gdaki_ops->init(MPI_COMM_WORLD));
+        if (rc != 0) {
+            LOG("FATAL: NVSHMEM init failed (%d)", rc);
+            PMPI_Abort(comm, 1);
+        }
+        g_gdaki_inited = true;
+    }
+
+    // Sizes, devices, disp_units and PEs of every rank, in one Allgather.
+    struct Info { unsigned long long size; int dev, disp, pe, pad; };
+    Info me = {(unsigned long long)size, -1, disp_unit, g_gdaki_ops->my_pe(), 0};
+    cudaGetDevice(&me.dev);
+    auto* all = (Info*)malloc(nprocs * sizeof(Info));
+    WT_ADD(WT_ALLGATHER, PMPI_Allgather(&me, sizeof(Info), MPI_BYTE, all,
+                                        sizeof(Info), MPI_BYTE, comm));
+    auto* peer_sizes = (size_t*)malloc(nprocs * sizeof(size_t));
+    auto* peer_devs  = (int*)malloc(nprocs * sizeof(int));
+    auto* peer_disps = (int*)malloc(nprocs * sizeof(int));
+    auto* pes        = (int*)malloc(nprocs * sizeof(int));
+    unsigned long long biggest = 8;   // nvshmem_malloc(0) returns NULL
+    for (int r = 0; r < nprocs; r++) {
+        peer_sizes[r] = (size_t)all[r].size;
+        peer_devs[r]  = all[r].dev;
+        peer_disps[r] = all[r].disp;
+        pes[r]        = all[r].pe;
+        if (all[r].size > biggest) biggest = all[r].size;
+    }
+    free(all);
+
+    void* base;
+    WT_ADD(WT_ALLOC, base = g_gdaki_ops->alloc((size_t)biggest));
+    if (!base) {   // NVSHMEM's heap is NVSHMEM_SYMMETRIC_SIZE (default 1 GiB)
+        LOG("FATAL: nvshmem_malloc(%llu) failed -- raise "
+            "NVSHMEM_SYMMETRIC_SIZE?", biggest);
+        PMPI_Abort(comm, 1);
+    }
+
+    // Same-node peers NVSHMEM has mapped over NVLink; NULL means "use the NIC".
+    void** opened = (void**)calloc(nprocs, sizeof(void*));
+    int mapped = 0;
+    WT_ADD(WT_OPEN, {
+        for (int r = 0; r < nprocs; r++) {
+            opened[r] = r == rank ? base : g_gdaki_ops->ptr(base, pes[r]);
+            if (r != rank && opened[r]) mapped++;
+        }
+    });
+
+    // zero-size window: the app-visible key for shared_query/free/lock_all
+    int rc;
+    WT_ADD(WT_MPIWIN, rc = PMPI_Win_create(NULL, 0, disp_unit, info, comm, win));
+    if (rc != MPI_SUCCESS) PMPI_Abort(comm, rc);
+
+    auto* m = new WinMeta();
+    m->comm = comm;
+    m->rank = rank;
+    m->size = nprocs;
+    m->win_size = (size_t)biggest;   // what is really there, for the probe
+    m->disp_unit = disp_unit;
+    m->peer_sizes = peer_sizes;
+    m->peer_devs = peer_devs;
+    m->peer_disps = peer_disps;
+    m->opened = opened;
+    m->self_base = base;
+    m->self_base_owned = false;      // released through g_gdaki_ops
+    m->gdaki = true;
+    m->pes = pes;
+    g_wins[*win] = m;
+
+    verify_peer_delivery(m);   // may drop NVLink peers; they fall to the NIC
+
+    int nvlink = 0;
+    for (int r = 0; r < nprocs; r++)
+        if (r != rank && opened[r]) nvlink++;
+    if (rank == 0)
+        LOG("GDAKI window: %d ranks, %llu bytes/rank; rank 0 reaches %d peers "
+            "over NVLink and %d through the NIC", nprocs, biggest, nvlink,
+            nprocs - 1 - nvlink);
+
+    *(void**)baseptr = base;
+    return MPI_SUCCESS;
 }
 
 // ============================================================================
@@ -517,7 +685,8 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
         return PMPI_Win_allocate(size, disp_unit, info, comm, baseptr, win);
 
     WtScope wt_scope;
-    if (ranks_span_nodes(comm)) {
+    const bool spans = ranks_span_nodes(comm);
+    if (spans) {
 #if CUDA_VERSION >= 12040
         int ok = 0, allok = 0;
         WT_ADD(WT_CHECKS, {
@@ -527,6 +696,17 @@ int MPI_Win_allocate(MPI_Aint size, int disp_unit, MPI_Info info,
         if (allok)
             return fabric_win_allocate(size, disp_unit, info, comm, baseptr, win);
 #endif
+    }
+    // gdaki_mode() reads the environment, which every rank of a job shares,
+    // so all ranks take this branch together (gdaki_usable is collective).
+    const int gmode = gdaki_mode();
+    if (gmode == GDAKI_FORCE || (spans && gmode == GDAKI_AUTO)) {
+        bool use;
+        WT_ADD(WT_CHECKS, use = gdaki_usable(comm));
+        if (use)
+            return gdaki_win_allocate(size, disp_unit, info, comm, baseptr, win);
+    }
+    if (spans) {
         LOG("window spans nodes without fabric support: same-node peers map "
             "via CUDA IPC; shared_query reports remote peers as unavailable "
             "(size 0) so the app can fall back to MPI for them");
@@ -599,6 +779,9 @@ int MPI_Win_shared_query(MPI_Win win, int target,
             "back to MPI", m->rank, target);
         return report_unavailable(target_disp, size, disp, baseptr);
     }
+
+    if (!m->opened[target] && m->gdaki)   // reachable only through the NIC,
+        return report_unavailable(target_disp, size, disp, baseptr);  // no pointer
 
     if (!m->opened[target]) {
         // Peer-access gate. cudaIpcOpenMemHandle is asked for LAZY peer
@@ -683,6 +866,21 @@ int MPI_Win_free(MPI_Win* win)
             g_wins.erase(it);
             return PMPI_Win_free(win);
         }
+        if (m->gdaki) {
+            if (m->dev_handle) cudaFree(m->dev_handle);
+            // Same-node mappings belong to NVSHMEM; the release is collective,
+            // like MPI_Win_free itself.
+            g_gdaki_ops->release(m->self_base);
+            free(m->peer_sizes);
+            free(m->peer_devs);
+            free(m->peer_disps);
+            free(m->pes);
+            free(m->reachable);
+            free(m->opened);
+            delete m;
+            g_wins.erase(it);
+            return PMPI_Win_free(win);
+        }
         for (int i = 0; i < m->size; i++) {
             if (i != m->rank && m->opened[i])
                 cudaIpcCloseMemHandle(m->opened[i]);
@@ -746,7 +944,8 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     const size_t off_size = off_base + n * sizeof(char*);
     const size_t off_disp = off_size + n * sizeof(MPI_Aint);
     const size_t off_tran = off_disp + n * sizeof(int);
-    const size_t total    = off_tran + n * sizeof(int);
+    const size_t off_pe   = off_tran + n * sizeof(int);
+    const size_t total    = off_pe + n * sizeof(int);
 
     char* host = (char*)calloc(1, total);
     if (!host) return MPI_ERR_NO_MEM;
@@ -768,6 +967,7 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     auto* size   = (MPI_Aint*)(host + off_size);
     auto* disp   = (int*)(host + off_disp);
     auto* tran   = (int*)(host + off_tran);
+    auto* pe     = (int*)(host + off_pe);
     w->my_rank   = m->rank;
     w->comm_size = n;
     w->device_id = (int)dev_id;
@@ -776,8 +976,23 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     w->peer_size = (MPI_Aint*)(dev + off_size);
     w->disp_unit = (int*)(dev + off_disp);
     w->transport = (int*)(dev + off_tran);
+    w->pe        = (int*)(dev + off_pe);
+    w->sym_base  = m->gdaki ? (char*)m->self_base : nullptr;
+    w->nic_peers = 0;
 
     for (int r = 0; r < n; r++) {
+        pe[r] = m->pes ? m->pes[r] : -1;
+        if (m->gdaki) {
+            // opened[r] survives only for NVLink peers that passed the probe
+            // (and for myself); everyone else is reached through the NIC.
+            const bool nvl = m->opened[r] != nullptr;
+            base[r] = nvl ? (char*)m->opened[r] : nullptr;
+            size[r] = (MPI_Aint)m->peer_sizes[r];
+            disp[r] = m->peer_disps[r];
+            tran[r] = nvl ? MPIX_TRANSPORT_IPC : MPIX_TRANSPORT_NIC;
+            if (!nvl) w->nic_peers++;
+            continue;
+        }
         // shared_query applies every reachability check the host path uses
         // (probe verdict, peer-access gate) and opens the peer if needed. An
         // unavailable peer comes back as success with size 0.
@@ -798,6 +1013,28 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     m->dev_handle = dev;
     *device_win = (MPI_Win)dev;
     return MPI_SUCCESS;
+}
+
+// Not an MPI routine: mpiw_device.cuh, compiled into the app with
+// -DMPIW_GDAKI, calls this from a load-time constructor to hand over its
+// NVSHMEM callbacks. Before MPI_Init, so it must not call MPI.
+void winipc_register_gdaki(const mpiw_gdaki_ops* ops)
+{
+    if (ops && ops->version == MPIW_GDAKI_OPS_VERSION) g_gdaki_ops = ops;
+    else LOG("ignoring GDAKI callbacks of version %d (want %d): rebuild the "
+             "app against this mpiw_device.cuh", ops ? ops->version : -1,
+             MPIW_GDAKI_OPS_VERSION);
+}
+
+// NVSHMEM was initialized over MPI_COMM_WORLD, so it must be finalized while
+// MPI is still up.
+int MPI_Finalize(void)
+{
+    if (g_gdaki_inited) {
+        g_gdaki_ops->finalize();
+        g_gdaki_inited = false;
+    }
+    return PMPI_Finalize();
 }
 
 // Not an MPI routine: lets mpi-intercept/bench_win_setup.cu read the phase

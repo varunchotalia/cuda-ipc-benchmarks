@@ -10,7 +10,9 @@
 enum {
   MPIX_TRANSPORT_NONE = 0,   // unreachable from this GPU: operations fail
   MPIX_TRANSPORT_IPC  = 1,   // peer_base[r] is a mapped pointer: plain loads/stores
-  // MPIX_TRANSPORT_NIC = 2, // later: GDAKI (the GPU posts work to the NIC)
+  MPIX_TRANSPORT_NIC  = 2,   // GDAKI: the GPU thread posts the transfer to the
+                             //   NIC itself (NVSHMEM IBGDA); target address is
+                             //   sym_base + offset on PE pe[r]
 };
 
 // Which threads take part in one call. Every thread of the scope must make
@@ -31,6 +33,29 @@ struct mpiw_dev_win {
   MPI_Aint  *peer_size;   // [comm_size] for bounds checks
   int       *disp_unit;   // [comm_size]
   int       *transport;   // [comm_size] MPIX_TRANSPORT_*
+  // GDAKI windows only (see mpiw_gdaki_ops below); zero/NULL otherwise.
+  int        nic_peers;   // how many entries of transport[] are NIC
+  char      *sym_base;    // my own base in the NVSHMEM symmetric heap: the
+                          //   same offset names the same byte on every PE
+  int       *pe;          // [comm_size] NVSHMEM PE of each window rank
+};
+
+// GDAKI (inter-node device RMA) runs on NVSHMEM's IBGDA transport. NVSHMEM's
+// init and its device state must live in the APPLICATION binary (they come
+// from libnvshmem_device.a, which only an nvcc -rdc link can pull in), so the
+// interposer cannot call NVSHMEM itself. Instead mpiw_device.cuh, compiled
+// into the app with -DMPIW_GDAKI, hands the interposer these callbacks at
+// load time through winipc_register_gdaki(). Without them, windows that span
+// nodes behave as before (remote peers unavailable).
+#define MPIW_GDAKI_OPS_VERSION 1
+struct mpiw_gdaki_ops {
+  int    version;                            // MPIW_GDAKI_OPS_VERSION
+  int    (*init)(MPI_Comm world);            // collective over world
+  void  *(*alloc)(size_t bytes);             // collective, same bytes everywhere
+  void   (*release)(void *ptr);              // collective
+  void  *(*ptr)(const void *sym, int pe);    // NVLink-mapped address or NULL
+  int    (*my_pe)(void);
+  void   (*finalize)(void);                  // collective
 };
 
 #ifdef __cplusplus
@@ -42,6 +67,8 @@ extern "C" {
 // it only to device functions. Host calls (lock_all, unlock_all, free) still
 // take the original win.
 int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win *device_win);
+// Not MPI: called by mpiw_device.cuh's load-time constructor (MPIW_GDAKI).
+void winipc_register_gdaki(const struct mpiw_gdaki_ops *ops);
 #ifdef __cplusplus
 }
 #endif
