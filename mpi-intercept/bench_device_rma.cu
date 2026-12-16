@@ -2,8 +2,10 @@
 //
 //   LD_PRELOAD=$MPIWRAP_LIB mpirun -np 1 ./bench_device_rma
 //
-// Every rank targets rank+1, so np=1 measures the same device (the target is
-// my own window). Each case runs three ways:
+// Rank 0 targets rank 1, so np=1 measures the same device (the target is my
+// own window) and np=2 the neighbour GPU, over NVLink on one node. Only rank 0
+// measures; the other ranks just hold their windows, so the target GPU is
+// otherwise idle. Each case runs three ways:
 //
 //   raw  copy through the pointer from host MPI_Win_shared_query: no lookup,
 //        no checks. Scope fixed at compile time.
@@ -193,8 +195,9 @@ int main(int argc, char** argv)
         return (double)t[TRIALS / 2] / ITERS;
     };
 
-    MPI_Win_lock_all(0, win);
     const int sizes[] = {8, 64, 512, 4096};
+    if (rank == 0) {   // the rest of the ranks wait at the barrier below
+    MPI_Win_lock_all(0, win);
     const int scope_order[] = {MPIX_SCOPE_WARP, MPIX_SCOPE_THREAD, MPIX_SCOPE_BLOCK};
     for (int o = 0; o < 3; o++)
     for (int sc : scope_order)
@@ -227,6 +230,7 @@ int main(int argc, char** argv)
                    OP_NAME[o], p, SCOPE_NAME[sc], a.bytes, raw, ct);
     }
     MPI_Win_unlock_all(win);
+    }   // rank == 0
 
     int h_rc = 0;
     CK(cudaMemcpy(&h_rc, a.rc, sizeof h_rc, cudaMemcpyDeviceToHost));
