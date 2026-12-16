@@ -28,7 +28,7 @@ module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 
 cd ~/mpiwrap
 
-MPIWRAP=~/mpiwrap/libmpiwrap.so
+WINIPC=~/mpiwrap/libwinipc.so
 ARCH="-gencode arch=compute_90,code=sm_90"
 
 export UCX_LOG_LEVEL=error
@@ -45,7 +45,7 @@ WU=20
 run_one() {   # $1=mode  $2=tls-label  $3=tls-value ("" = UCX default)
     local M=$1 LABEL=$2 TLS=$3 NAME PRE="" XARG=""
     case $M in
-        1) NAME=ipc_buffered  ; PRE="env LD_PRELOAD=$MPIWRAP" ;;
+        1) NAME=ipc_buffered  ; PRE="env LD_PRELOAD=$WINIPC" ;;
         2) NAME=gpu_aware_mpi ;;
         3) NAME=staged_mpi ;;
     esac

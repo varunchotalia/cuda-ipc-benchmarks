@@ -1,6 +1,6 @@
 // winipc_dev_win.h - device-side window metadata shared by host and device code
 //
-// Plain C++ on purpose: the interposer (mpiwrap_ipc.cc) is compiled by mpicxx,
+// Plain C++ on purpose: the interposer (winipc.cc) is compiled by mpicxx,
 // never nvcc, so this header cannot contain __device__ code. The device
 // functions live in winipc_device.cuh, which includes this file.
 #pragma once

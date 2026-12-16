@@ -1,17 +1,16 @@
-// comm_mpiwrap.h -- CUDA IPC through the WinIPC interceptor (was: mpiwrap;
-// the file name, the .so and the IPC_VIA_MPIWRAP macro keep the old spelling
-// because queued Slurm jobs reference them).
+// comm_winipc.h -- CUDA IPC through the WinIPC interceptor (comm_mpiwrap.h
+// before December 2026).
 // The application only speaks portable MPI window code: MPI_Win_allocate
 // (info key cuda_ipc=1) for the device recv buffer + MPI_Win_shared_query
-// per peer.  Vanilla MPI cannot shared_query such a window; libmpiwrap.so
+// per peer.  Vanilla MPI cannot shared_query such a window; libwinipc.so
 // (LD_PRELOAD) intercepts both calls and backs them with CUDA IPC on a
 // single node, yielding the same d_peerRecv mapping as comm_ipc.h -- or,
 // on multi-node NVLink systems (GB200/GH200 NVL-class), with CUDA fabric
 // handles.  Win_allocate (rather than Win_create over a cudaMalloc
 // pointer) is what makes the fabric path possible: fabric handles can
 // only be exported from allocations the interposer owns.
-#ifndef LULESH_COMM_MPIWRAP_H
-#define LULESH_COMM_MPIWRAP_H
+#ifndef LULESH_COMM_WINIPC_H
+#define LULESH_COMM_WINIPC_H
 
 #include "comm_ipc_common.h"
 
@@ -52,7 +51,7 @@ static inline void commAllocRecv(Domain* d, Index_t comBufSize)
       if (r == myRank && d->d_peerRecv[r] == NULL) {
          // self-query always succeeds under the interposer
          fprintf(stderr, "rank %d: MPI_Win_shared_query failed for self "
-                         "-- run with LD_PRELOAD=libmpiwrap.so\n", myRank) ;
+                         "-- run with LD_PRELOAD=libwinipc.so\n", myRank) ;
          MPI_Abort(MPI_COMM_WORLD, 1) ;
       }
       if (r != myRank && d->d_peerRecv[r] == NULL) ++nFallback ;

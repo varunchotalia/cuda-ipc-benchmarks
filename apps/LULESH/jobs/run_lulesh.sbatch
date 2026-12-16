@@ -17,7 +17,7 @@ module load openmpi/gcc14.3/4.1.8 gcc/14.3.0
 set -euo pipefail
 
 SRCDIR="/lustre/nvwulf/home/vchotalia/mpiwrap/apps/LULESH/cuda/src"
-MPIWRAP_LIB="/lustre/nvwulf/home/vchotalia/mpiwrap/winipc/libmpiwrap.so"
+WINIPC_LIB="/lustre/nvwulf/home/vchotalia/mpiwrap/winipc/libwinipc.so"
 
 export NVSHMEM_HOME=/lustre/nvwulf/software/nvidia/hpc_sdk/Linux_x86_64/25.3/comm_libs/12.8/nvshmem
 export LD_LIBRARY_PATH=$NVSHMEM_HOME/lib:$LD_LIBRARY_PATH
@@ -36,10 +36,10 @@ cd "$SRCDIR"
 
 # Rebuild the interceptor and all six variants (no-op if already built)
 (cd /lustre/nvwulf/home/vchotalia/mpiwrap/winipc && \
- mpicxx -O2 -fPIC -shared mpiwrap_ipc.cc -I$CUDA_HOME/include \
-        -L$CUDA_HOME/lib64 -lcudart -o libmpiwrap.so)
+ mpicxx -O2 -fPIC -shared winipc.cc -I$CUDA_HOME/include \
+        -L$CUDA_HOME/lib64 -lcudart -o libwinipc.so)
 make -j8 all 2>&1 | tee build_lulesh.log
-VARIANTS="staged gpumpi shmwin ipc ipc_rp mpiwrap mpiwrap_rp nvshmem direct"
+VARIANTS="staged gpumpi shmwin ipc ipc_rp winipc winipc_rp nvshmem direct"
 for V in $VARIANTS; do
     if [ ! -f ./lulesh_$V ]; then
         echo "Build failed for lulesh_$V — check build_lulesh.log" && exit 1
@@ -50,7 +50,7 @@ echo "======================================================================"
 echo "LULESH halo-exchange benchmark: 8 ranks (2x2x2), h200x8 partition"
 echo "NOTE: h200x8-03 is H200 SXM (NVSwitch all-to-all); -01/02/04 are"
 echo "      H200 NVL (bridged NVLink groups) -- record which node ran"
-echo "staged | gpumpi | shmwin | ipc(+rp) | mpiwrap(+rp) | nvshmem | direct"
+echo "staged | gpumpi | shmwin | ipc(+rp) | winipc(+rp) | nvshmem | direct"
 echo "======================================================================"
 echo "Node: $(hostname)"
 
@@ -74,7 +74,7 @@ for SZ in $SIZES; do
         echo "[${V^^}]"
         # window-over-device-memory paths need the LD_PRELOADed interceptor
         case $V in
-            mpiwrap|mpiwrap_rp) PRELOAD="-x LD_PRELOAD=$MPIWRAP_LIB" ;;
+            winipc|winipc_rp) PRELOAD="-x LD_PRELOAD=$WINIPC_LIB" ;;
             *)                  PRELOAD="" ;;
         esac
         # a crashed variant records empty metrics instead of killing the sweep

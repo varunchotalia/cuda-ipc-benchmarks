@@ -1,6 +1,6 @@
 // test_device_rma.cu - device-initiated Put/Get through WinIPC's device handle
 //
-//   LD_PRELOAD=$MPIWRAP_LIB mpirun -np 4 ./test_device_rma
+//   LD_PRELOAD=$WINIPC_LIB mpirun -np 4 ./test_device_rma
 //
 // Each rank puts into rank+1 from a kernel, once per scope (thread, warp,
 // block), then gets back what it put, at the same three scopes. Then:

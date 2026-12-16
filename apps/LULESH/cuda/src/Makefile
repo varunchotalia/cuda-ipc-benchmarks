@@ -13,9 +13,9 @@ HDRS := lulesh.h allocator.h util.h vector.h $(wildcard comm/*.h)
 
 NVSHMEM_HOME ?= /lustre/nvwulf/software/nvidia/hpc_sdk/Linux_x86_64/25.3/comm_libs/12.8/nvshmem
 
-.PHONY: all staged ipc shmwin nvshmem gpumpi mpiwrap ipc_rp mpiwrap_rp direct clean
+.PHONY: all staged ipc shmwin nvshmem gpumpi winipc ipc_rp winipc_rp direct clean
 
-all: staged ipc shmwin gpumpi nvshmem mpiwrap ipc_rp mpiwrap_rp direct
+all: staged ipc shmwin gpumpi nvshmem winipc ipc_rp winipc_rp direct
 
 # ---- Mode C: remote-pack -- pack kernels write straight into the peer's ----
 # ---- packed recv buffer (no local staging, no separate copy)            ----
@@ -28,14 +28,14 @@ build/ipc_rp/%.o: %.cu $(HDRS) | build/ipc_rp
 lulesh_ipc_rp: $(OBJS_IPC_RP)
 	$(NVCC) $(ARCH) $(OBJS_IPC_RP) $(LDFLAGS) -o $@
 
-OBJS_MPIWRAP_RP = $(patsubst %.cu,build/mpiwrap_rp/%.o,$(SRCS_BASE))
-mpiwrap_rp: lulesh_mpiwrap_rp
-build/mpiwrap_rp:
+OBJS_WINIPC_RP = $(patsubst %.cu,build/winipc_rp/%.o,$(SRCS_BASE))
+winipc_rp: lulesh_winipc_rp
+build/winipc_rp:
 	mkdir -p $@
-build/mpiwrap_rp/%.o: %.cu $(HDRS) | build/mpiwrap_rp
-	$(NVCC) $(BASE_CFLAGS) -DCOMM_IPC -DIPC_VIA_MPIWRAP -DIPC_REMOTE_PACK -c $< -o $@
-lulesh_mpiwrap_rp: $(OBJS_MPIWRAP_RP)
-	$(NVCC) $(ARCH) $(OBJS_MPIWRAP_RP) $(LDFLAGS) -o $@
+build/winipc_rp/%.o: %.cu $(HDRS) | build/winipc_rp
+	$(NVCC) $(BASE_CFLAGS) -DCOMM_IPC -DIPC_VIA_WINIPC -DIPC_REMOTE_PACK -c $< -o $@
+lulesh_winipc_rp: $(OBJS_WINIPC_RP)
+	$(NVCC) $(ARCH) $(OBJS_WINIPC_RP) $(LDFLAGS) -o $@
 
 # ---- Mode B: direct -- sender kernels write straight into the receiver's ---
 # ---- field arrays (atomicAdd for SBN); MonoQ remote-packs               ----
@@ -50,16 +50,15 @@ lulesh_direct: $(OBJS_DIRECT)
 	$(NVCC) $(ARCH) $(OBJS_DIRECT) $(LDFLAGS) -o $@
 
 # ---- WinIPC variant (MPI windows over device memory; CUDA IPC supplied ----
-# ---- by LD_PRELOAD=libmpiwrap.so at run time). Target/binary names keep ----
-# ---- the pre-rebrand `mpiwrap` spelling: queued Slurm jobs name them.   ----
-OBJS_MPIWRAP = $(patsubst %.cu,build/mpiwrap/%.o,$(SRCS_BASE))
-mpiwrap: lulesh_mpiwrap
-build/mpiwrap:
+# ---- by LD_PRELOAD=libwinipc.so at run time).                          ----
+OBJS_WINIPC = $(patsubst %.cu,build/winipc/%.o,$(SRCS_BASE))
+winipc: lulesh_winipc
+build/winipc:
 	mkdir -p $@
-build/mpiwrap/%.o: %.cu $(HDRS) | build/mpiwrap
-	$(NVCC) $(BASE_CFLAGS) -DCOMM_IPC -DIPC_VIA_MPIWRAP -c $< -o $@
-lulesh_mpiwrap: $(OBJS_MPIWRAP)
-	$(NVCC) $(ARCH) $(OBJS_MPIWRAP) $(LDFLAGS) -o $@
+build/winipc/%.o: %.cu $(HDRS) | build/winipc
+	$(NVCC) $(BASE_CFLAGS) -DCOMM_IPC -DIPC_VIA_WINIPC -c $< -o $@
+lulesh_winipc: $(OBJS_WINIPC)
+	$(NVCC) $(ARCH) $(OBJS_WINIPC) $(LDFLAGS) -o $@
 
 # ---- GPU-aware MPI variant (device pointers passed to MPI) ----
 OBJS_GPUMPI = $(patsubst %.cu,build/gpumpi/%.o,$(SRCS_BASE))
@@ -112,4 +111,4 @@ lulesh_ipc: $(OBJS_IPC)
 	$(NVCC) $(ARCH) $(OBJS_IPC) $(LDFLAGS) -o $@
 
 clean:
-	rm -rf build lulesh_staged lulesh_ipc lulesh_shmwin lulesh_nvshmem lulesh_gpumpi lulesh_mpiwrap lulesh_ipc_rp lulesh_mpiwrap_rp lulesh_direct
+	rm -rf build lulesh_staged lulesh_ipc lulesh_shmwin lulesh_nvshmem lulesh_gpumpi lulesh_winipc lulesh_ipc_rp lulesh_winipc_rp lulesh_direct

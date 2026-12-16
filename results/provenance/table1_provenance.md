@@ -17,9 +17,9 @@ and re-running the repository's own scripts.
 | Setup + cleanup, handwritten | 62 | **62** | `scripts/analysis/count_mechanism_lines.sh` |
 | Setup + cleanup, interposed | 43 | **43** | same (47 as committed, −4 instrumentation) |
 | Shared steady-state lines | 206 | **206** | same |
-| Library lines supporting all cases | 358 | **358** | `wc -l winipc/mpiwrap_ipc.cc` |
+| Library lines supporting all cases | 358 | **358** | `wc -l winipc/winipc.cc` |
 
-`mpiwrap` and `mpiwrap_rp` report 0 call sites at that snapshot, as published.
+`winipc` and `winipc_rp` report 0 call sites at that snapshot, as published.
 
 ## One inconsistency worth fixing in the caption
 
@@ -56,7 +56,7 @@ library rather than in the application backends.
 Separately from Table I, the interposer revision in force for each published
 *measurement* is an inference from commit timestamps against job dates, not a
 recorded fact. Only job 61541 logs its revision (`8cd8653`); the
-`building libmpiwrap.so (<commit>)` line came from `scripts/build/build_mpiwrap.sh`,
+`building libwinipc.so (<commit>)` line came from `scripts/build/build_winipc.sh`,
 which was added later. Report those as "the revision in force on that date":
 
 | experiment | job | date | inferred revision |

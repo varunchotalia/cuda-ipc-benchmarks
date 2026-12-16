@@ -1,10 +1,9 @@
-// mpiwrap_ipc.cc - WinIPC: MPI interception for CUDA IPC
+// winipc.cc - WinIPC: MPI interception for CUDA IPC
 //
-// (Formerly "mpiwrap". This file name, the built .so and the CMake target keep
-// the old spelling for now -- queued Slurm jobs reference them by name.)
+// (Called mpiwrap, as mpiwrap_ipc.cc / libmpiwrap.so, until December 2026.)
 //
 // Intercepts MPI_Win_create/allocate/shared_query/free to add CUDA IPC support.
-// Use with: LD_PRELOAD=./libmpiwrap.so mpirun ...
+// Use with: LD_PRELOAD=./libwinipc.so mpirun ...
 //
 // This file holds everything the library exposes: the intercepted MPI
 // functions, then the non-MPI entry points (MPIX_Win_get_device_handle and

@@ -47,8 +47,8 @@ set -uo pipefail
 module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 cd ~/mpiwrap
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 ARCH="-gencode arch=compute_90,code=sm_90"
 export UCX_LOG_LEVEL=error
 unset UCX_TLS
@@ -70,7 +70,7 @@ run() {   # $1=label $2=CUDA_VISIBLE_DEVICES
     STENCIL_WARMUP=20 STENCIL_SYNC=barrier CUDA_VISIBLE_DEVICES=$2 \
       mpirun -np 2 -x STENCIL_WARMUP -x STENCIL_SYNC -x UCX_LOG_LEVEL \
              -x CUDA_VISIBLE_DEVICES \
-             env LD_PRELOAD=$MPIWRAP /tmp/fbiso_$SIZE 2>&1
+             env LD_PRELOAD=$WINIPC /tmp/fbiso_$SIZE 2>&1
     echo "########## end ($1) ##########"
 }
 

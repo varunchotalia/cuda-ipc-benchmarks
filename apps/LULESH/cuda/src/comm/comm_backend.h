@@ -41,7 +41,7 @@ extern bool g_commActive ;
    window-based backend can provide. A backend that sets them must ensure
    they sum to no more than its share of setup; a backend that leaves them
    at zero simply reports no breakdown, and only the uniform total is
-   comparable across backends. Currently only WinIPC (comm_mpiwrap.h) does. */
+   comparable across backends. Currently only WinIPC (comm_winipc.h) does. */
 extern double g_phaseCommSetupMs ;   /* all backends: whole commAllocRecv */
 extern double g_phaseCommFreeMs ;    /* all backends: whole commTeardown  */
 extern double g_phaseWinAllocMs ;    /* window construction only, or 0    */
@@ -141,8 +141,8 @@ static inline Index_t shmRecvOffset(Domain& domain, int recvRank,
 #include "comm_direct.h"
 #elif defined(COMM_NVSHMEM)
 #include "comm_nvshmem.h"
-#elif defined(COMM_IPC) && defined(IPC_VIA_MPIWRAP)
-#include "comm_mpiwrap.h"
+#elif defined(COMM_IPC) && defined(IPC_VIA_WINIPC)
+#include "comm_winipc.h"
 #elif defined(COMM_IPC)
 #include "comm_ipc.h"
 #elif defined(COMM_SHMWIN)

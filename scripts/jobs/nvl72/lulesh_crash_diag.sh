@@ -42,7 +42,7 @@ BUILD=${BUILD:-build}
 RANKS=${RANKS:-8 27 64}
 SIZE=${SIZE:-45}
 OUTDIR=${OUTDIR:-lulesh_diag_out}
-MPIWRAP_LIB=$PWD/$BUILD/libmpiwrap.so
+WINIPC_LIB=$PWD/$BUILD/libwinipc.so
 mkdir -p "$OUTDIR"
 
 if [ -z "${LAUNCH:-}" ]; then
@@ -59,7 +59,7 @@ echo "output dir: $OUTDIR"
 run() {
     local tag=$1 n=$2 v=$3 ; shift 3
     local pre="" log="$OUTDIR/${tag}_${v}_${n}.log"
-    case $v in mpiwrap*) pre="env LD_PRELOAD=$MPIWRAP_LIB" ;; *) pre="env" ;; esac
+    case $v in winipc*) pre="env LD_PRELOAD=$WINIPC_LIB" ;; *) pre="env" ;; esac
     echo "--- [$tag] lulesh_$v, $n ranks ${*:-} ---"
     # shellcheck disable=SC2086
     $LAUNCH "$n" $pre "$@" ./"$BUILD"/lulesh_"$v" -s "$SIZE" >"$log" 2>&1
@@ -85,10 +85,10 @@ echo "   Runs a while then dies => resource growth over thousands of steps,"
 echo "   which is the UCX-side signature."
 echo "======================================================================"
 for N in $RANKS; do
-    for V in staged gpumpi ipc mpiwrap; do
+    for V in staged gpumpi ipc winipc; do
         echo "--- [oneiter] lulesh_$V, $N ranks, -i 1 ---"
         log="$OUTDIR/oneiter_${V}_${N}.log"
-        case $V in mpiwrap*) pre="env LD_PRELOAD=$MPIWRAP_LIB" ;; *) pre="env" ;; esac
+        case $V in winipc*) pre="env LD_PRELOAD=$WINIPC_LIB" ;; *) pre="env" ;; esac
         # shellcheck disable=SC2086
         $LAUNCH "$N" $pre ./"$BUILD"/lulesh_"$V" -s "$SIZE" -i 1 >"$log" 2>&1
         rc=$?
@@ -105,7 +105,7 @@ echo "   Confirms the reported pattern and, unlike the summary table, keeps"
 echo "   the error text.  staged is the control that must pass everywhere."
 echo "======================================================================"
 for N in $RANKS; do
-    for V in staged gpumpi ipc ipc_rp mpiwrap mpiwrap_rp; do
+    for V in staged gpumpi ipc ipc_rp winipc winipc_rp; do
         run base "$N" "$V"
     done
     [ -x ./"$BUILD"/lulesh_nvshmem ] && run base "$N" nvshmem
@@ -148,7 +148,7 @@ echo "======================================================================"
 echo "MPI_HOME=${MPI_HOME:-unset}"
 command -v ucx_info >/dev/null && ucx_info -v
 "${BUILD}"/lulesh_staged --help >/dev/null 2>&1
-for b in lulesh_gpumpi lulesh_ipc lulesh_mpiwrap; do
+for b in lulesh_gpumpi lulesh_ipc lulesh_winipc; do
     [ -x ./"$BUILD"/$b ] && echo "$b -> $(ldd ./"$BUILD"/$b | grep -E 'libucp|libcudart|libmpi' | tr -s ' ')"
 done
 

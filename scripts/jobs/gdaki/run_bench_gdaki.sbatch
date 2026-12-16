@@ -39,18 +39,18 @@ mkdir -p "$WORK" && cd "$WORK" || exit 1
 MPI_INC=$(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ')
 MPI_LIB="$(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi"
 I=$SRC/winipc
-mpicxx -O2 -fPIC -shared -I"$CUDA_HOME/include" "$I/mpiwrap_ipc.cc" -o libmpiwrap.so \
+mpicxx -O2 -fPIC -shared -I"$CUDA_HOME/include" "$I/winipc.cc" -o libwinipc.so \
     -L"$CUDA_HOME/lib64" -lcudart -lcuda || { echo "FATAL: interposer build"; exit 1; }
 nvcc -O3 -std=c++17 -rdc=true -gencode arch=compute_90,code=sm_90 -DMPIW_GDAKI \
     -I"$I" -I"$N/include" $MPI_INC "$I/bench/bench_gdaki.cu" "$N/lib/libnvshmem_device.a" \
-    -o bench_gdaki "$WORK/libmpiwrap.so" -Xlinker -rpath="$WORK" \
+    -o bench_gdaki "$WORK/libwinipc.so" -Xlinker -rpath="$WORK" \
     -L"$N/lib" -lnvshmem_host $MPI_LIB -lcuda || { echo "FATAL: bench build"; exit 1; }
-md5sum libmpiwrap.so bench_gdaki
+md5sum libwinipc.so bench_gdaki
 
 run() {   # mode, pass number
     local mode=$1 pass=$2
     local full=$LOGS/bench_gdaki_${SLURM_JOB_ID}_${mode}_${pass}.full
-    local xs=(-x LD_PRELOAD="$WORK/libmpiwrap.so" -x LD_LIBRARY_PATH -x UCX_LOG_LEVEL
+    local xs=(-x LD_PRELOAD="$WORK/libwinipc.so" -x LD_LIBRARY_PATH -x UCX_LOG_LEVEL
               -x NVSHMEM_DEBUG=INFO)
     [ "$mode" = proxy ] && xs+=(-x NVSHMEM_IB_ENABLE_IBGDA=0)
     echo ""

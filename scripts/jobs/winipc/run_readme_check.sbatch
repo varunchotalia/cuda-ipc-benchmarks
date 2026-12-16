@@ -9,7 +9,7 @@
 #SBATCH --output=/lustre/nvwulf/home/vchotalia/mpiwrap/logs/readme_check_%j.out
 
 # Runs the build and test commands from winipc/README.md as written:
-#   1. CMake: targets mpiwrap + test_ipc_win, then test_ipc_win at np=2
+#   1. CMake: targets winipc + test_ipc_win, then test_ipc_win at np=2
 #   2. Plain mpicxx build of the interposer, same test against that .so
 #   3. test_device_rma at np=2 (exercises MPIX_Win_get_device_handle)
 # Builds from a snapshot so the shared build/ used by queued jobs is untouched.
@@ -34,22 +34,22 @@ mkdir -p $WORK && git -C $REPO archive $REV | tar -x -C $WORK && cd $WORK || exi
 
 echo ""; echo "######## 1. CMake build (README) ########"
 cmake -B build >build_cmake.log 2>&1 \
-  && cmake --build build --target mpiwrap test_ipc_win -j8 >>build_cmake.log 2>&1 \
+  && cmake --build build --target winipc test_ipc_win -j8 >>build_cmake.log 2>&1 \
   || { tail -30 build_cmake.log; echo "FAIL: cmake build"; OK=0; }
-if [ -f build/libmpiwrap.so ]; then
-    ldd build/libmpiwrap.so | grep -E 'cuda|mpi|nvomp'
-    timeout 300 mpirun -np 2 -x UCX_LOG_LEVEL -x LD_PRELOAD=$PWD/build/libmpiwrap.so \
+if [ -f build/libwinipc.so ]; then
+    ldd build/libwinipc.so | grep -E 'cuda|mpi|nvomp'
+    timeout 300 mpirun -np 2 -x UCX_LOG_LEVEL -x LD_PRELOAD=$PWD/build/libwinipc.so \
         ./build/test_ipc_win 2>&1 | grep -v "NVML: Failed"
     rc=${PIPESTATUS[0]}; echo "test_ipc_win (cmake .so) exit=$rc"; [ $rc = 0 ] || OK=0
 fi
 
 echo ""; echo "######## 2. Plain mpicxx build (README) ########"
-mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include winipc/mpiwrap_ipc.cc \
-    -o libmpiwrap.so -L$CUDA_HOME/lib64 -L$CUDA_HOME/lib64/stubs -lcudart -lcuda \
+mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include winipc/winipc.cc \
+    -o libwinipc.so -L$CUDA_HOME/lib64 -L$CUDA_HOME/lib64/stubs -lcudart -lcuda \
   || { echo "FAIL: mpicxx build"; OK=0; }
-if [ -f libmpiwrap.so ]; then
-    ldd libmpiwrap.so | grep -E 'cuda|mpi|nvomp'
-    timeout 300 mpirun -np 2 -x UCX_LOG_LEVEL -x LD_PRELOAD=$PWD/libmpiwrap.so \
+if [ -f libwinipc.so ]; then
+    ldd libwinipc.so | grep -E 'cuda|mpi|nvomp'
+    timeout 300 mpirun -np 2 -x UCX_LOG_LEVEL -x LD_PRELOAD=$PWD/libwinipc.so \
         ./build/test_ipc_win 2>&1 | grep -v "NVML: Failed"
     rc=${PIPESTATUS[0]}; echo "test_ipc_win (mpicxx .so) exit=$rc"; [ $rc = 0 ] || OK=0
 fi
@@ -59,10 +59,10 @@ MPI_INC=$(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ')
 MPI_LIB="$(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi"
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 -I winipc $MPI_INC \
     winipc/tests/test_device_rma.cu -o test_device_rma \
-    $PWD/libmpiwrap.so -Xlinker -rpath=$PWD $MPI_LIB -lcuda \
+    $PWD/libwinipc.so -Xlinker -rpath=$PWD $MPI_LIB -lcuda \
   || { echo "FAIL: test_device_rma build"; OK=0; }
 if [ -x test_device_rma ]; then
-    timeout 300 mpirun -np 2 -x UCX_LOG_LEVEL -x LD_PRELOAD=$PWD/libmpiwrap.so \
+    timeout 300 mpirun -np 2 -x UCX_LOG_LEVEL -x LD_PRELOAD=$PWD/libwinipc.so \
         ./test_device_rma 2>&1 | grep -v "NVML: Failed"
     rc=${PIPESTATUS[0]}; echo "test_device_rma exit=$rc"; [ $rc = 0 ] || OK=0
 fi

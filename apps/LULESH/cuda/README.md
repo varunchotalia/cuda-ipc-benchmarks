@@ -7,13 +7,9 @@ in one header under `src/comm/`. One binary per variant, all built from
 `src/Makefile` (`make all`), all reproducing the staged baseline's reported
 Final Origin Energy on the full sedov run.
 
-> **Naming.** The interposed-window backend is now called **WinIPC** (formerly
-> *mpiwrap*). Its build identifiers are deliberately not renamed yet — the make
-> targets are still `mpiwrap`/`mpiwrap_rp`, the binaries `lulesh_mpiwrap*`, the
-> header `comm/comm_mpiwrap.h` and the macro `IPC_VIA_MPIWRAP` — because Slurm
-> freezes a job's script text at submit time and queued jobs still name them.
-> Tables below use **WinIPC** for the variant and the old spelling wherever a
-> literal target, binary, file or flag is meant.
+> **Naming.** The interposed-window backend is called **WinIPC**. Until
+> December 2026 it was called *mpiwrap*: raw logs from before then name the
+> variants `mpiwrap`/`mpiwrap_rp` and the binaries `lulesh_mpiwrap*`.
 
 ## The six variants
 
@@ -23,7 +19,7 @@ Final Origin Energy on the full sedov run.
 | gpumpi | `lulesh_gpumpi` | `COMM_GPUMPI` | device pointers passed straight to CUDA-aware MPI | no |
 | shmwin | `lulesh_shmwin` | `COMM_SHMWIN` | GPU → peer's slice of an `MPI_Win_allocate_shared` host window → GPU; `Win_sync` + barriers | no |
 | ipc | `lulesh_ipc` | `COMM_IPC` | one D2D copy into the peer GPU's recv buffer via explicit `cudaIpcOpenMemHandle` mapping | no |
-| WinIPC | `lulesh_mpiwrap` | `COMM_IPC IPC_VIA_MPIWRAP` | same data path as ipc, but the app only writes portable `MPI_Win_allocate` + `MPI_Win_shared_query`; the LD_PRELOADed `libmpiwrap.so` interposer supplies CUDA IPC (single node) or CUDA fabric handles (multi-node NVLink) underneath | **yes** |
+| WinIPC | `lulesh_winipc` | `COMM_IPC IPC_VIA_WINIPC` | same data path as ipc, but the app only writes portable `MPI_Win_allocate` + `MPI_Win_shared_query`; the LD_PRELOADed `libwinipc.so` interposer supplies CUDA IPC (single node) or CUDA fabric handles (multi-node NVLink) underneath | **yes** |
 | nvshmem | `lulesh_nvshmem` | `COMM_NVSHMEM` | `nvshmemx_putmem_on_stream` into symmetric-heap recv buffers | no |
 
 The one-sided variants (shmwin / ipc / WinIPC / nvshmem) post no receives:
@@ -92,8 +88,8 @@ cross-node peers over MPI and its final energy matched staged exactly.
 
 | Mode | Binaries | Build flags | What happens per message |
 |------|----------|-------------|--------------------------|
-| A — pack + copy | `lulesh_ipc`, `lulesh_mpiwrap` | *(default)* | pack kernel → local staging buffer → one D2D copy into the peer's packed recv buffer → receiver unpacks |
-| B — remote-pack | `lulesh_ipc_rp`, `lulesh_mpiwrap_rp` | `+ IPC_REMOTE_PACK` | pack kernel writes **directly into the peer's packed recv buffer** (no local staging, no separate copy); receiver unpack unchanged |
+| A — pack + copy | `lulesh_ipc`, `lulesh_winipc` | *(default)* | pack kernel → local staging buffer → one D2D copy into the peer's packed recv buffer → receiver unpacks |
+| B — remote-pack | `lulesh_ipc_rp`, `lulesh_winipc_rp` | `+ IPC_REMOTE_PACK` | pack kernel writes **directly into the peer's packed recv buffer** (no local staging, no separate copy); receiver unpack unchanged |
 | C — direct | `lulesh_direct` | `COMM_IPC COMM_DIRECT` | **no pack, no unpack**: one fused kernel per message reads the sender's strided boundary values and writes them into the receiver's field arrays at the mirrored halo positions |
 
 Mode C details:
@@ -121,7 +117,7 @@ Mode C details:
 ## Portability: multi-node NVLink (GB200/GH200 NVL-class)
 
 The WinIPC abstraction is what makes rack-scale NVLink reachable without
-touching the application: `lulesh_mpiwrap` speaks only `MPI_Win_allocate`
+touching the application: `lulesh_winipc` speaks only `MPI_Win_allocate`
 + `MPI_Win_shared_query`, and the interposer picks the transport at
 runtime. On a single node it exchanges legacy CUDA-IPC handles (validated
 here). When the window's communicator spans nodes and the GPUs support
@@ -440,11 +436,11 @@ apps/LULESH/
 │       │   ├── comm_ipc_common.h  # packed-buffer mapping + transfer macros shared by the
 │       │   │                      #   IPC family; modes A and B live here
 │       │   ├── comm_ipc.h         # explicit cudaIpc handle exchange
-│       │   ├── comm_mpiwrap.h     # MPI_Win_create + shared_query, backed by libmpiwrap.so
+│       │   ├── comm_winipc.h     # MPI_Win_create + shared_query, backed by libwinipc.so
 │       │   ├── comm_direct.h      # Mode C setup: peer field mappings (+ packed buffer for MonoQ)
 │       │   └── comm_nvshmem.h     # NVSHMEM symmetric heap + putmem_on_stream
-│       ├── Makefile               # targets: staged gpumpi shmwin ipc mpiwrap nvshmem
-│       │                          #          ipc_rp mpiwrap_rp direct   (make all builds all 9)
+│       ├── Makefile               # targets: staged gpumpi shmwin ipc winipc nvshmem
+│       │                          #          ipc_rp winipc_rp direct   (make all builds all 9)
 │       ├── allocator.cu/.h        # upstream device-memory pool
 │       ├── vector.h util.h sm_utils.inl   # upstream support code
 │       └── sedov*.lmesh           # upstream sample meshes (-u path, untested with these backends)
@@ -455,12 +451,12 @@ apps/LULESH/
 
 ```bash
 cd apps/LULESH/cuda/src
-make all                # or any single target, e.g. make mpiwrap_rp
+make all                # or any single target, e.g. make winipc_rp
 
 # WinIPC flavors need the interposer at runtime; everything else runs plain
-MPIWRAP=~/mpiwrap/winipc/libmpiwrap.so
+WINIPC=~/mpiwrap/winipc/libwinipc.so
 mpirun -np 8 ./lulesh_staged -s 45
-LD_PRELOAD=$MPIWRAP mpirun -np 8 ./lulesh_mpiwrap -s 45
+LD_PRELOAD=$WINIPC mpirun -np 8 ./lulesh_winipc -s 45
 
 # or the harnesses (build + run + energy cross-check, UCX defaults):
 sbatch apps/LULESH/jobs/run_lulesh_verify.sbatch   # correctness, full-length run

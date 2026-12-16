@@ -11,7 +11,7 @@
 //           ("create"), then cudaIpcOpenMemHandle for every peer ("query").
 //   winipc  MPI_Win_allocate with cuda_ipc=1 ("create"), then
 //           MPI_Win_shared_query for every rank ("query"). Needs
-//           LD_PRELOAD=libmpiwrap.so. With the delivery probe on (default)
+//           LD_PRELOAD=libwinipc.so. With the delivery probe on (default)
 //           every peer is opened and tested inside MPI_Win_allocate; with
 //           WINIPC_VERIFY_PEERS=0 the opens move into the queries. So compare
 //           "setup" (create + query), not create alone.
@@ -25,7 +25,7 @@
 // MPI_Win_allocate into checks / alloc / export / allgather / mpi_win / open /
 // verify, each the max over ranks, so they need not add up to create_ms.
 //
-// Usage:  mpirun -np P [-x LD_PRELOAD=.../libmpiwrap.so] \
+// Usage:  mpirun -np P [-x LD_PRELOAD=.../libwinipc.so] \
 //             ./bench_win_setup host|manual|winipc [reps=20] [bytes=4194304]
 // Output: one "RESULT key=value ..." line per (mode, first|steady) on rank 0.
 
@@ -232,7 +232,7 @@ int main(int argc, char** argv)
         times = (setup_times_fn)dlsym(RTLD_DEFAULT, "winipc_setup_times");
         if (!times) {
             if (g_rank == 0)
-                fprintf(stderr, "winipc mode needs LD_PRELOAD=libmpiwrap.so "
+                fprintf(stderr, "winipc mode needs LD_PRELOAD=libwinipc.so "
                         "(winipc_setup_times not found)\n");
             MPI_Abort(MPI_COMM_WORLD, 2);
         }

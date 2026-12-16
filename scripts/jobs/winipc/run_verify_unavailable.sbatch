@@ -59,7 +59,7 @@ build_tree() {   # $1 = old|new, $2 = rev
     git -C $REPO archive $2 | tar -x -C $D/src || return 1
     cd $D/src
 
-    # Interposer: plain C++, never nvcc (see scripts/build/build_mpiwrap.sh)
+    # Interposer: plain C++, never nvcc (see scripts/build/build_winipc.sh)
     mpicxx -O3 -shared -fPIC mpi-intercept/mpiwrap_ipc.cc -o $D/bin/libmpiwrap.so \
         -I$CUDA_HOME/include -L$CUDA_HOME/lib64 -lcudart -lcuda || return 1
     echo "$1 libmpiwrap.so md5 $(md5sum $D/bin/libmpiwrap.so | cut -d' ' -f1)"

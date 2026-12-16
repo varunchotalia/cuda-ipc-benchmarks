@@ -4,9 +4,9 @@
 // comm_ipc.h (Mode A/B) and comm_direct.h (Mode C, for the MonoQ path).
 //
 // WHY THE SPLIT EXISTS -- do not merge this back.
-// WinIPC (comm_mpiwrap.h) establishes the same d_peerRecv[] mapping through
+// WinIPC (comm_winipc.h) establishes the same d_peerRecv[] mapping through
 // MPI_Win_allocate + MPI_Win_shared_query and never calls these functions.
-// While they lived in comm_ipc_common.h, which comm_mpiwrap.h includes for
+// While they lived in comm_ipc_common.h, which comm_winipc.h includes for
 // the shared token/steady-state machinery, they were still textually present
 // in the wrapper build's translation units.  The paper's mechanism-
 // localization claim is that a wrapper-mediated build contains NO cudaIpc*
@@ -71,7 +71,7 @@ static inline void commIpcAllocAndMapPacked(Domain* d, Index_t comBufSize)
          ++nFallback ;
       }
    }
-   /* Printed unconditionally -- see the note in comm_mpiwrap.h.  On a
+   /* Printed unconditionally -- see the note in comm_winipc.h.  On a
       multi-node machine this is the number that decides how to label the
       column: cudaIpcGetMemHandle handles never cross a node, so at 27 or 64
       ranks (4 GPUs/node) only about 3 of a domain's 26 neighbours are

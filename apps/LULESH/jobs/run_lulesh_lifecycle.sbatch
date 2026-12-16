@@ -64,8 +64,8 @@ echo "NODE: $(hostname)  date=$(date -Is)  UCX_TLS=${UCX_TLS:-<unset>}"
 echo "=================================================================="
 
 # Build the interposer from source first and record its md5 -- sets
-# MPIWRAP_LIB (WinIPC). See scripts/build/build_mpiwrap.sh for why it is not optional.
-source $REPO/scripts/build/build_mpiwrap.sh
+# WINIPC_LIB (WinIPC). See scripts/build/build_winipc.sh for why it is not optional.
+source $REPO/scripts/build/build_winipc.sh
 
 cd $REPO/apps/LULESH/cuda/src
 make -j8 all
@@ -77,12 +77,12 @@ nvidia-smi topo -m 2>&1
 SIZE=45
 REPS=5
 RANKS="1 8"
-VARIANTS="staged gpumpi shmwin ipc ipc_rp mpiwrap mpiwrap_rp nvshmem direct"
+VARIANTS="staged gpumpi shmwin ipc ipc_rp winipc winipc_rp nvshmem direct"
 
 for NP in $RANKS; do
   for V in $VARIANTS; do
     case $V in
-        mpiwrap|mpiwrap_rp) PRELOAD="-x LD_PRELOAD=$MPIWRAP_LIB" ;;
+        winipc|winipc_rp) PRELOAD="-x LD_PRELOAD=$WINIPC_LIB" ;;
         *)                  PRELOAD="" ;;
     esac
     for r in $(seq 1 $REPS); do

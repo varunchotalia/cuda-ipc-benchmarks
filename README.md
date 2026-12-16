@@ -23,22 +23,18 @@ NVSHMEM, a host shared window).
 Commit hashes from before 2026-09-23 that no longer resolve are listed in
 `results/provenance/commit_hash_map_2026-09-23.md`.
 
-> **Naming.** The MPI-window interposer and its halo-exchange backend are now
-> called **WinIPC**; they were previously called *mpiwrap*. The rename is
-> complete in prose, figures and comments. It is **not** yet applied to
-> filenames or build identifiers — `libmpiwrap.so`, `winipc/mpiwrap_ipc.cc`,
-> `apps/LULESH/cuda/src/comm/comm_mpiwrap.h`, `scripts/build/build_mpiwrap.sh`, the
-> `mpiwrap`/`mpiwrap_rp` make targets, the `lulesh_mpiwrap*` binaries, the
-> `IPC_VIA_MPIWRAP` macro and the `$MPIWRAP_LIB` variable all keep their old
-> spelling, because Slurm freezes a job's script text at submit time and queued
-> jobs still reference them. Read `mpiwrap` as WinIPC wherever it appears as an
-> identifier.
+> **Naming.** The MPI-window interposer and its halo-exchange backend are
+> called **WinIPC**. Until December 2026 they were called *mpiwrap*, and so
+> were their files and build identifiers (`libmpiwrap.so`, `mpiwrap_ipc.cc`,
+> `IPC_VIA_MPIWRAP`, the `mpiwrap`/`mpiwrap_rp` variants). Raw logs and some
+> older records still use that name. The repository directory on nvwulf is
+> still `~/mpiwrap`.
 
 ## Structure
 
 ```
 ├── winipc/                         # WinIPC: MPI interposer for transparent CUDA IPC
-│   ├── mpiwrap_ipc.cc                 # Intercepts MPI_Win_create/allocate/shared_query/free, plus
+│   ├── winipc.cc                 # Intercepts MPI_Win_create/allocate/shared_query/free, plus
 │   │                                  #   MPIX_Win_get_device_handle; #includes internal/
 │   ├── internal/                      # what those calls use: common.h, fabric.cc (fabric handles
 │   │                                  #   across NVLink nodes), probe.cc, gdaki.cc
@@ -67,7 +63,7 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 │       └── omp_4.0/ openacc/ stdpar/  #   unmodified upstream LULESH variants
 │
 ├── scripts/
-│   ├── build/build_mpiwrap.sh         # Builds libmpiwrap.so; sourced by the job scripts
+│   ├── build/build_winipc.sh         # Builds libwinipc.so; sourced by the job scripts
 │   ├── jobs/                          # Jobs that are not about one app:
 │   │                                  #   winipc/ (device RMA, window setup), gdaki/,
 │   │                                  #   nvl72/ (multi-node NVLink suite, see Build & Run),
@@ -210,15 +206,15 @@ The Makefile instructions below remain valid for per-benchmark builds.
 
 ### Build the MPI interposer library
 
-The IPC modes (`COMM_MODE=0,1`) require `libmpiwrap.so` at runtime for the `MPI_Win_create`/`MPI_Win_shared_query` intercept. It's not committed (it links local CUDA/MPI install paths, so a shipped binary wouldn't be portable) — build it once:
+The IPC modes (`COMM_MODE=0,1`) require `libwinipc.so` at runtime for the `MPI_Win_create`/`MPI_Win_shared_query` intercept. It's not committed (it links local CUDA/MPI install paths, so a shipped binary wouldn't be portable) — build it once:
 
 ```bash
 CUDA_HOME=$(dirname $(dirname $(which nvcc)))
 MPI_HOME=$(dirname $(dirname $(which mpicc)))
 g++ -O2 -fPIC -shared \
     -I${CUDA_HOME}/include -I${MPI_HOME}/include \
-    winipc/mpiwrap_ipc.cc \
-    -o libmpiwrap.so \
+    winipc/winipc.cc \
+    -o libwinipc.so \
     -L${CUDA_HOME}/lib64 -L${CUDA_HOME}/lib64/stubs -lcudart -lcuda \
     -L${MPI_HOME}/lib -lmpi
 ```
@@ -233,10 +229,10 @@ make all                          # builds: direct, direct_single, buffered, gpu
                                   #         + _noaccum variants
 
 # Run with LD_PRELOAD for IPC modes (COMM_MODE=0 and 1)
-MPIWRAP=$(realpath ../libmpiwrap.so)   # built in the step above, at the repo root
-LD_PRELOAD=$MPIWRAP mpirun -np 4 ./direct 100 4096
-LD_PRELOAD=$MPIWRAP mpirun -np 4 ./direct_single 100 4096
-LD_PRELOAD=$MPIWRAP mpirun -np 4 ./buffered 100 4096
+WINIPC=$(realpath ../libwinipc.so)   # built in the step above, at the repo root
+LD_PRELOAD=$WINIPC mpirun -np 4 ./direct 100 4096
+LD_PRELOAD=$WINIPC mpirun -np 4 ./direct_single 100 4096
+LD_PRELOAD=$WINIPC mpirun -np 4 ./buffered 100 4096
 
 # MPI modes do not need LD_PRELOAD
 mpirun -np 4 ./gpumpi 100 4096
@@ -276,8 +272,8 @@ MPI_HOME=$(dirname $(dirname $(which mpicc)))
 nvcc -O3 -gencode arch=compute_90,code=sm_90 \
     -I${MPI_HOME}/include stencil_ipc.cu \
     -o stencil_ipc -L${MPI_HOME}/lib -lmpi
-MPIWRAP=$(realpath ../libmpiwrap.so)
-LD_PRELOAD=$MPIWRAP mpirun -np 4 ./stencil_ipc
+WINIPC=$(realpath ../libwinipc.so)
+LD_PRELOAD=$WINIPC mpirun -np 4 ./stencil_ipc
 
 # Staged MPI version (D2H/H2D)
 nvcc -O3 -gencode arch=compute_90,code=sm_90 \

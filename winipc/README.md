@@ -7,8 +7,7 @@ in front of any MPI library. Windows over GPU memory are backed by CUDA IPC
 `MPI_Win_shared_query` then returns a device pointer to the target's memory,
 which kernels can load from and store to.
 
-> The file is still `mpiwrap_ipc.cc` and the library is `libmpiwrap.so`. Queued
-> Slurm jobs use those names, so the rename waits until they finish.
+> Called mpiwrap (`mpiwrap_ipc.cc`, `libmpiwrap.so`) until December 2026.
 
 ## What it changes
 
@@ -82,7 +81,7 @@ for (int p = 0; p < nprocs; p++) {
 ```
 
 ```bash
-LD_PRELOAD=/path/to/libmpiwrap.so mpirun -np 4 ./app
+LD_PRELOAD=/path/to/libwinipc.so mpirun -np 4 ./app
 ```
 
 ## Limits
@@ -118,22 +117,22 @@ Build with a C++ compiler, **not nvcc**. nvcc links `libnvomp`, which makes
 `LD_PRELOAD` fail. From the repository root:
 
 ```bash
-cmake -B build && cmake --build build --target mpiwrap test_ipc_win
-LD_PRELOAD=$PWD/build/libmpiwrap.so mpirun -np 2 ./build/test_ipc_win
+cmake -B build && cmake --build build --target winipc test_ipc_win
+LD_PRELOAD=$PWD/build/libwinipc.so mpirun -np 2 ./build/test_ipc_win
 ```
 
 Without CMake:
 
 ```bash
-mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include winipc/mpiwrap_ipc.cc \
-    -o libmpiwrap.so -L$CUDA_HOME/lib64 -L$CUDA_HOME/lib64/stubs -lcudart -lcuda
+mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include winipc/winipc.cc \
+    -o libwinipc.so -L$CUDA_HOME/lib64 -L$CUDA_HOME/lib64/stubs -lcudart -lcuda
 ```
 
 The `stubs` directory is only needed on machines without a GPU driver, such as login nodes.
 
 | File | Contents |
 |---|---|
-| `mpiwrap_ipc.cc` | The interposer: the intercepted MPI calls and `MPIX_Win_get_device_handle`. Includes `internal/` (one translation unit) |
+| `winipc.cc` | The interposer: the intercepted MPI calls and `MPIX_Win_get_device_handle`. Includes `internal/` (one translation unit) |
 | `internal/` | What those calls use: `common.h` (window metadata, timers, helpers), `fabric.cc` (fabric handles), `probe.cc` (delivery probe), `gdaki.cc` (inter-node device RMA) |
 | `include/` | What apps include: `winipc_device.cuh` (`MPIX_Put`/`Get`/`Win_flush_all`) and `winipc_dev_win.h` (device-side window, shared with the interposer) |
 | `tests/test_ipc_win.cu`, `bench/bench_ipc.cu`, `bench/bench_kernels.cu` | Sanity check: bandwidth, latency and atomics between 2 GPUs |

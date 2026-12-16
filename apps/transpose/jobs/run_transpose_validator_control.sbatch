@@ -57,8 +57,8 @@ module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 
 cd ~/mpiwrap
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 MPI_HOME="${MPI_HOME:-$(dirname "$(dirname "$(command -v mpicc)")")}"
 ARCH="-gencode arch=compute_90,code=sm_90"
 
@@ -91,11 +91,11 @@ run_one() {   # $1=accum $2=order $3=skip-or-NA
     local ACC=$1 ORD=$2 SKIP=$3 OUT
     if [ "$SKIP" = "NA" ]; then
         OUT=$(env -u TRANSPOSE_SKIP_PEER mpirun -np 4 -x UCX_LOG_LEVEL \
-              env LD_PRELOAD=$MPIWRAP /tmp/tvc_single_$ACC 50 $ORD 2>&1)
+              env LD_PRELOAD=$WINIPC /tmp/tvc_single_$ACC 50 $ORD 2>&1)
     else
         OUT=$(TRANSPOSE_SKIP_PEER=$SKIP mpirun -np 4 -x UCX_LOG_LEVEL \
               -x TRANSPOSE_SKIP_PEER \
-              env LD_PRELOAD=$MPIWRAP /tmp/tvc_single_$ACC 50 $ORD 2>&1)
+              env LD_PRELOAD=$WINIPC /tmp/tvc_single_$ACC 50 $ORD 2>&1)
     fi
     local VERDICT VERIFY
     VERDICT=$(echo "$OUT" | grep -oE 'Solution validates|NEGATIVE CONTROL (PASSED|FAILED)|ERROR: Per-element error [0-9.e+-]+' | head -1)

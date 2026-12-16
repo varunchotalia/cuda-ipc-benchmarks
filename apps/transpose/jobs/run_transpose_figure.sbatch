@@ -44,9 +44,9 @@
 #     relative to 60636. That is a correctness cost, not a regression.
 #
 # Also fixed here: this job used to LD_PRELOAD a hardcoded ~/mpiwrap/
-# libmpiwrap.so, which is the stale 2026-05-04 hand-built copy -- three months
-# behind the WinIPC source, winipc/mpiwrap_ipc.cc. Now built in-job via
-# scripts/build/build_mpiwrap.sh, same as the LULESH harnesses, with its md5 in the
+# libwinipc.so, which is the stale 2026-05-04 hand-built copy -- three months
+# behind the WinIPC source, winipc/winipc.cc. Now built in-job via
+# scripts/build/build_winipc.sh, same as the LULESH harnesses, with its md5 in the
 # log. See that script's header for why this is not optional.
 
 module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
@@ -54,8 +54,8 @@ module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 cd ~/mpiwrap
 
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 NVSHMEM_HOME=/lustre/nvwulf/software/nvidia/hpc_sdk/Linux_x86_64/25.3/comm_libs/12.8/nvshmem
 # The nvwulf openmpi module never exports MPI_HOME; without this the NVINC/NVLIB
 # lines below expand to -I/include -L/lib and link only by accident off CPATH.
@@ -99,7 +99,7 @@ echo "build done"
 run_one() {   # $1=tag $2=accum $3=order
     local TAG=$1 ACC=$2 ORDER=$3 PRE="" EXTRA=""
     case $TAG in
-        direct|single|buffered) PRE="env LD_PRELOAD=$MPIWRAP" ;;
+        direct|single|buffered) PRE="env LD_PRELOAD=$WINIPC" ;;
         nv*) EXTRA="-x NVSHMEM_BOOTSTRAP -x LD_LIBRARY_PATH" ;;
     esac
     local OUT

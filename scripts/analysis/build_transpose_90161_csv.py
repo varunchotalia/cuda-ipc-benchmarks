@@ -22,7 +22,7 @@ HDR_NODE = re.compile(r"^=== node=(\S+) job=(\d+) date=(\S+) ===")
 HDR_CFG = re.compile(r"^=== UCX_TLS=(\S+) warmup=(\d+) iters=(\d+) reps=(\d+) ===")
 HDR_HEAD = re.compile(r"^=== HEAD=(\w+) ")
 HDR_MD5 = re.compile(r"^=== transpose_ipc\.cu md5=(\w+) ===")
-LIB = re.compile(r"^--- building libmpiwrap\.so \((\w+) ")
+LIB = re.compile(r"^--- building libwinipc\.so \((\w+) ")
 ROW = re.compile(r"^rep=(\d+) RESULT transpose (.*)$")
 
 EXPECT = {"ucx_tls": "<unset>", "warmup": 20, "iters": 100, "reps": 3}
@@ -42,7 +42,7 @@ def main(path):
             elif m := HDR_MD5.match(line):
                 meta["src_md5"] = m[1]
             elif m := LIB.match(line):
-                meta["libmpiwrap"] = m[1]
+                meta["libwinipc"] = m[1]
             elif m := ROW.match(line):
                 d = dict(re.findall(r"(\w+)=([\w.+-]+)", m[2]))
                 rows.append(d | {"rep": m[1]})
@@ -58,12 +58,12 @@ def main(path):
         sys.exit(f"rep counts per cell: {Counter(per_cell.values())}; not writing")
 
     w = csv.writer(sys.stdout, lineterminator="\n")
-    w.writerow(["job", "node", "date", "head", "libmpiwrap", "src_md5",
+    w.writerow(["job", "node", "date", "head", "libwinipc", "src_md5",
                 "warmup", "iters", "np", "accum", "mode", "order", "rep",
                 "gbps"])
     for r in rows:
         w.writerow([meta["job"], meta["node"], meta["date"], meta["head"],
-                    meta["libmpiwrap"], meta["src_md5"], meta["warmup"],
+                    meta["libwinipc"], meta["src_md5"], meta["warmup"],
                     meta["iters"], r["np"], r["accum"], r["mode"], r["order"],
                     r["rep"], f"{float(r['mbps']) / 1000.0:.4f}"])
 

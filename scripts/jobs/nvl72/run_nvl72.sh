@@ -10,23 +10,23 @@
 #
 # Optional first step, before this full suite: a fast INTERPOSER sanity
 # check (raw IPC-window bandwidth/latency, no application code):
-#   LD_PRELOAD=$PWD/build/libmpiwrap.so mpirun -np 2 ./build/test_ipc_win
+#   LD_PRELOAD=$PWD/build/libwinipc.so mpirun -np 2 ./build/test_ipc_win
 #   (Slurm sites that discourage bare mpirun: swap in
 #    "srun --mpi=pmix -n 2" for "mpirun -np 2" above)
 # NOTE: this only proves the interposer + same-node CUDA IPC work. It uses
 # MPI_Win_create over an app pointer, which never takes the fabric-handle
 # branch (only MPI_Win_allocate on a cross-node communicator does, i.e.
-# lulesh_mpiwrap/lulesh_mpiwrap_rp below) -- it is NOT a fabric proof.
+# lulesh_winipc/lulesh_winipc_rp below) -- it is NOT a fabric proof.
 # CHECK THE PRELOAD ACTUALLY TOOK. ld.so treats an unloadable LD_PRELOAD as a
-# warning, not an error: "object '...libmpiwrap.so' from LD_PRELOAD cannot be
+# warning, not an error: "object '...libwinipc.so' from LD_PRELOAD cannot be
 # preloaded ... ignored", and the run proceeds uninstrumented while still
 # printing bandwidth. An earlier GB200 run shipped a bandwidth table produced this way
-# (stale absolute path). Use $PWD/build/libmpiwrap.so, not a hardcoded path,
+# (stale absolute path). Use $PWD/build/libwinipc.so, not a hardcoded path,
 # and grep the output for that ld.so line before believing the numbers.
 #
 # What to look for:
 #  - interposer log line "fabric window: N ranks ..." during
-#    lulesh_mpiwrap/lulesh_mpiwrap_rp is the actual proof the cross-node
+#    lulesh_winipc/lulesh_winipc_rp is the actual proof the cross-node
 #    CUDA fabric-handle path (multi-node NVLink) is active; "N of M peers
 #    not IPC-reachable" means it fell back to per-peer hybrid MPI instead
 #  - LULESH: Final Origin Energy must match staged at every rank count
@@ -141,7 +141,7 @@ if [ -n "${TRANSPOSE_ORDER:-}" ]; then
     TRANSPOSE_ORDERS_LIST="$TRANSPOSE_ORDER"
 fi
 LULESH_SIZE=${LULESH_SIZE:-45}           # per-rank problem size
-MPIWRAP_LIB=$PWD/$BUILD/libmpiwrap.so
+WINIPC_LIB=$PWD/$BUILD/libwinipc.so
 export NVSHMEM_BOOTSTRAP=${NVSHMEM_BOOTSTRAP:-MPI}
 
 # NVSHMEM's symmetric heap defaults to 1 GiB. The largest default transpose
@@ -184,12 +184,12 @@ STENCIL_NEIGHBOR="env STENCIL_WARMUP=$STENCIL_WARMUP STENCIL_SYNC=neighbor"
 # the run continued, producing a bandwidth number that reads as an interposer
 # result and is not one. Fail here instead.
 for _v in stencil_ipc transpose_buffered transpose_direct; do
-    if [ -x "./$BUILD/$_v" ] && [ ! -r "$MPIWRAP_LIB" ]; then
-        echo "ERROR: $MPIWRAP_LIB is missing or unreadable, but LD_PRELOAD runs" >&2
+    if [ -x "./$BUILD/$_v" ] && [ ! -r "$WINIPC_LIB" ]; then
+        echo "ERROR: $WINIPC_LIB is missing or unreadable, but LD_PRELOAD runs" >&2
         echo "       are about to use it. LD_PRELOAD would be silently ignored" >&2
         echo "       and the ipc/buffered/direct variants would measure the" >&2
         echo "       uninstrumented path while still being labelled IPC." >&2
-        echo "       Build it first (scripts/build/build_mpiwrap.sh), or set BUILD." >&2
+        echo "       Build it first (scripts/build/build_winipc.sh), or set BUILD." >&2
         exit 1
     fi
 done
@@ -211,7 +211,7 @@ for N in $TRANSPOSE_RANKS_LIST; do
         echo "########## transpose, $N ranks, order $ORDER ##########"
         for V in staged gpumpi buffered direct direct_single; do
             case $V in
-                buffered|direct*) PRE="env LD_PRELOAD=$MPIWRAP_LIB TRANSPOSE_WARMUP=$TRANSPOSE_WARMUP" ;;
+                buffered|direct*) PRE="env LD_PRELOAD=$WINIPC_LIB TRANSPOSE_WARMUP=$TRANSPOSE_WARMUP" ;;
                 *)                PRE="$WARMUP_T" ;;
             esac
             echo "--- transpose_$V ---"
@@ -239,7 +239,7 @@ echo "======================================================================"
 for N in $STENCIL_RANKS_LIST; do
     for REP in $(seq 1 $STENCIL_REPS); do
         echo "########## stencil, $N ranks, repetition $REP ##########"
-        $LAUNCH $N $STENCIL_BARRIER env LD_PRELOAD=$MPIWRAP_LIB ./$BUILD/stencil_ipc \
+        $LAUNCH $N $STENCIL_BARRIER env LD_PRELOAD=$WINIPC_LIB ./$BUILD/stencil_ipc \
             || echo "FAILED: stencil_ipc barrier at $N ranks, repetition $REP"
         $LAUNCH $N $WARMUP_S ./$BUILD/stencil_mpi \
             || echo "FAILED: stencil_mpi at $N ranks, repetition $REP"
@@ -251,7 +251,7 @@ for N in $STENCIL_RANKS_LIST; do
         fi
 
         echo "########## stencil barrierless, $N ranks, repetition $REP ##########"
-        $LAUNCH $N $STENCIL_NEIGHBOR env LD_PRELOAD=$MPIWRAP_LIB ./$BUILD/stencil_ipc \
+        $LAUNCH $N $STENCIL_NEIGHBOR env LD_PRELOAD=$WINIPC_LIB ./$BUILD/stencil_ipc \
             || echo "FAILED: stencil_ipc neighbor at $N ranks, repetition $REP"
         if [ -x ./$BUILD/stencil_nvshmem ]; then
             $LAUNCH $N $STENCIL_NEIGHBOR $NVSHMEM_ENV ./$BUILD/stencil_nvshmem \
@@ -262,11 +262,11 @@ done
 
 echo "======================================================================"
 echo "3/4 LULESH at ${RANKS_LIST} ranks, -s $LULESH_SIZE per rank"
-echo "  inter-node capable: staged gpumpi ipc ipc_rp mpiwrap mpiwrap_rp nvshmem"
-echo "  (mpiwrap/mpiwrap_rp are the WinIPC variants; targets keep the old name)"
+echo "  inter-node capable: staged gpumpi ipc ipc_rp winipc winipc_rp nvshmem"
+echo "  (winipc/winipc_rp are the WinIPC variants; targets keep the old name)"
 echo "  (shmwin and direct are single-node by construction and are skipped)"
 echo "======================================================================"
-VARIANTS="staged gpumpi ipc ipc_rp mpiwrap mpiwrap_rp"
+VARIANTS="staged gpumpi ipc ipc_rp winipc winipc_rp"
 [ -x ./$BUILD/lulesh_nvshmem ] && VARIANTS="$VARIANTS nvshmem"
 
 declare -A FABRIC_ELAPSED   # keyed "$V_$N", for the section 4 comparison
@@ -278,7 +278,7 @@ for N in $RANKS_LIST; do
         echo "########## $N ranks, repetition $REP ##########"
         for V in $VARIANTS; do
             case $V in
-                mpiwrap*) PRE="env LD_PRELOAD=$MPIWRAP_LIB" ;;
+                winipc*) PRE="env LD_PRELOAD=$WINIPC_LIB" ;;
                 nvshmem)  PRE="$NVSHMEM_ENV" ;;
                 *)        PRE="" ;;
             esac
@@ -287,7 +287,7 @@ for N in $RANKS_LIST; do
                 || echo "FAILED: lulesh_$V at $N ranks, repetition $REP"
             ENERGY[$V]=$(awk '/Final Origin Energy/{print $5}' run.tmp)
             ELAPSED[$V]=$(awk '/Elapsed time/{print $4}' run.tmp)
-            case $V in mpiwrap*) FABRIC_ELAPSED[${V}_${N}]=${ELAPSED[$V]:-} ;; esac
+            case $V in winipc*) FABRIC_ELAPSED[${V}_${N}]=${ELAPSED[$V]:-} ;; esac
         done
         echo ""
         echo "Summary, $N ranks, repetition $REP:"
@@ -304,7 +304,7 @@ done
 
 echo ""
 echo "======================================================================"
-echo "4/4 LULESH WinIPC (mpiwrap/mpiwrap_rp) with the fabric path forced OFF"
+echo "4/4 LULESH WinIPC (winipc/winipc_rp) with the fabric path forced OFF"
 echo "  (WINIPC_DISABLE_FABRIC=1: cross-node peers fall back to real MPI"
 echo "   send/recv, same as running on hardware with no fabric support)"
 echo "======================================================================"
@@ -312,13 +312,13 @@ declare -A NOFABRIC_ELAPSED
 for N in $RANKS_LIST; do
     echo ""
     echo "########## $N ranks, fabric disabled ##########"
-    for V in mpiwrap mpiwrap_rp; do
+    for V in winipc winipc_rp; do
         echo "--- lulesh_$V, $N ranks, WINIPC_DISABLE_FABRIC=1 ---"
         # Both spellings: an interposer built before the WinIPC rebrand only
         # knows MPIWRAP_DISABLE_FABRIC, and an unrecognised name fails
         # SILENTLY -- the run would keep the fabric path on and the
         # comparison would be vacuous rather than obviously broken.
-        $LAUNCH $N env LD_PRELOAD=$MPIWRAP_LIB \
+        $LAUNCH $N env LD_PRELOAD=$WINIPC_LIB \
             WINIPC_DISABLE_FABRIC=1 MPIWRAP_DISABLE_FABRIC=1 \
             ./$BUILD/lulesh_$V -s $LULESH_SIZE 2>&1 | tee run.tmp \
             || echo "FAILED: lulesh_$V (no fabric) at $N ranks"
@@ -330,7 +330,7 @@ echo ""
 echo "Fabric vs. no-fabric comparison (elapsed seconds, lower is better):"
 printf "  %-12s %-8s %-14s %-14s\n" "variant" "ranks" "fabric" "no-fabric (MPI)"
 for N in $RANKS_LIST; do
-    for V in mpiwrap mpiwrap_rp; do
+    for V in winipc winipc_rp; do
         printf "  %-12s %-8s %-14s %-14s\n" "$V" "$N" \
             "${FABRIC_ELAPSED[${V}_${N}]:-n/a}" "${NOFABRIC_ELAPSED[${V}_${N}]:-n/a}"
     done

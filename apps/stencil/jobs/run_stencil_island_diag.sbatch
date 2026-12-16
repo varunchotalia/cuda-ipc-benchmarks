@@ -47,7 +47,7 @@
 # signals the gate relies on are reachability signals and neither observes a
 # store actually arriving.
 #
-# FIXED INSTEAD by the peer delivery probe in winipc/mpiwrap_ipc.cc
+# FIXED INSTEAD by the peer delivery probe in winipc/winipc.cc
 # (verify_peer_delivery): at window construction every rank writes a sentinel
 # device-to-device into each peer, and the owner reports whether it arrived.
 # This job is the VERIFICATION run for that probe.
@@ -64,8 +64,8 @@ set -uo pipefail
 module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 cd ~/mpiwrap
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 ARCH="-gencode arch=compute_90,code=sm_90"
 
 export UCX_LOG_LEVEL=error
@@ -112,7 +112,7 @@ for NP in 4 8; do
         echo "############ np=$NP size=$SIZE $SYNC -- FULL OUTPUT ############"
         STENCIL_WARMUP=20 STENCIL_SYNC=$SYNC \
           mpirun -np $NP -x STENCIL_WARMUP -x STENCIL_SYNC -x UCX_LOG_LEVEL \
-          env LD_PRELOAD=$MPIWRAP /tmp/isl_ipc_$SIZE 2>&1
+          env LD_PRELOAD=$WINIPC /tmp/isl_ipc_$SIZE 2>&1
         echo "############ end np=$NP $SYNC ############"
     done
 done

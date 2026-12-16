@@ -33,8 +33,8 @@ set -uo pipefail
 module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 cd ~/mpiwrap
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 ARCH="-gencode arch=compute_90,code=sm_90"
 WU=20
 REPS=5
@@ -61,7 +61,7 @@ run_one() {   # $1=np $2=sync $3=size $4=rep
     local NP=$1 SYNC=$2 SIZE=$3 REP=$4 OUT T G L H
     OUT=$(STENCIL_WARMUP=$WU STENCIL_SYNC=$SYNC \
           mpirun -np $NP -x STENCIL_WARMUP -x STENCIL_SYNC -x UCX_LOG_LEVEL \
-          env LD_PRELOAD=$MPIWRAP /tmp/ssab_ipc_$SIZE 2>&1)
+          env LD_PRELOAD=$WINIPC /tmp/ssab_ipc_$SIZE 2>&1)
     T=$(echo "$OUT" | grep -oP 'Total time: \K[0-9.]+')
     G=$(echo "$OUT" | grep -oP 'Throughput: \K[0-9.]+')
     L=$(echo "$OUT" | grep -oP 'Global L2 norm: \K[0-9.]+')
@@ -84,7 +84,7 @@ echo "### settling run (untimed, discarded) ###"
 for S in 1024 4096 16384; do
     STENCIL_WARMUP=20 STENCIL_SYNC=neighbor \
       mpirun -np 8 -x STENCIL_WARMUP -x STENCIL_SYNC -x UCX_LOG_LEVEL \
-      env LD_PRELOAD=$MPIWRAP /tmp/ssab_ipc_$S >/dev/null 2>&1
+      env LD_PRELOAD=$WINIPC /tmp/ssab_ipc_$S >/dev/null 2>&1
 done
 echo "settled"
 

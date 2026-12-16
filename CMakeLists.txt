@@ -37,36 +37,33 @@ else()
 endif()
 
 # ----- WinIPC interposer ----------------------------------------------------
-# The target, the source file and the .so are still spelled `mpiwrap` (the
-# pre-rebrand name): queued Slurm jobs name them, and Slurm freezes a job's
-# script text at submit time, so renaming them would break jobs in flight.
 # Plain C++ (never nvcc: it drags in libnvomp, which breaks LD_PRELOAD).
 # Driver API linked for the multi-node NVLink fabric-handle path.
-add_library(mpiwrap SHARED winipc/mpiwrap_ipc.cc)
-target_link_libraries(mpiwrap PRIVATE MPI::MPI_CXX CUDA::cudart CUDA::cuda_driver)
+add_library(winipc SHARED winipc/winipc.cc)
+target_link_libraries(winipc PRIVATE MPI::MPI_CXX CUDA::cudart CUDA::cuda_driver)
 
 # Quick standalone interposer sanity check: raw IPC-window copy bandwidth,
 # ping-pong latency, and atomic-exchange cost between two GPUs, through the
 # interposer -- run this before the full benchmark suite on unfamiliar
 # hardware to confirm the interposer itself works before blaming an app.
-#   LD_PRELOAD=$PWD/build/libmpiwrap.so mpirun -np 2 ./build/test_ipc_win
+#   LD_PRELOAD=$PWD/build/libwinipc.so mpirun -np 2 ./build/test_ipc_win
 # NOTE: this uses MPI_Win_create over an app cudaMalloc pointer, which the
 # interposer always backs with same-node CUDA IPC -- it does NOT exercise
 # the cross-node fabric-handle path (that's only reachable through
-# MPI_Win_allocate on a communicator spanning nodes, i.e. lulesh_mpiwrap /
-# lulesh_mpiwrap_rp). It proves the interposer works, not that fabric does.
+# MPI_Win_allocate on a communicator spanning nodes, i.e. lulesh_winipc /
+# lulesh_winipc_rp). It proves the interposer works, not that fabric does.
 add_executable(test_ipc_win winipc/tests/test_ipc_win.cu
                             winipc/bench/bench_ipc.cu
                             winipc/bench/bench_kernels.cu)
 target_link_libraries(test_ipc_win PRIVATE MPI::MPI_CXX CUDA::cudart)
 
 # Window construction cost: plain MPI window vs hand-written CUDA IPC vs
-# WinIPC. Run the winipc mode under LD_PRELOAD=libmpiwrap.so; it reads the
+# WinIPC. Run the winipc mode under LD_PRELOAD=libwinipc.so; it reads the
 # interposer's phase timers through dlsym.
 add_executable(bench_win_setup winipc/bench/bench_win_setup.cu)
 target_link_libraries(bench_win_setup PRIVATE MPI::MPI_CXX CUDA::cudart
                                               ${CMAKE_DL_LIBS})
-target_include_directories(mpiwrap PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
+target_include_directories(winipc PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
 
 # ----- transpose ------------------------------------------------------------
 # COMM_MODE: 0 = IPC direct (kernel writes through window pointers, needs the
@@ -109,8 +106,8 @@ add_lulesh(lulesh_gpumpi     lulesh-comms-gpu.cu COMM_GPUMPI)
 add_lulesh(lulesh_shmwin     lulesh-comms-gpu.cu COMM_SHMWIN)
 add_lulesh(lulesh_ipc        lulesh-comms-gpu.cu COMM_IPC)
 add_lulesh(lulesh_ipc_rp     lulesh-comms-gpu.cu COMM_IPC IPC_REMOTE_PACK)
-add_lulesh(lulesh_mpiwrap    lulesh-comms-gpu.cu COMM_IPC IPC_VIA_MPIWRAP)
-add_lulesh(lulesh_mpiwrap_rp lulesh-comms-gpu.cu COMM_IPC IPC_VIA_MPIWRAP IPC_REMOTE_PACK)
+add_lulesh(lulesh_winipc    lulesh-comms-gpu.cu COMM_IPC IPC_VIA_WINIPC)
+add_lulesh(lulesh_winipc_rp lulesh-comms-gpu.cu COMM_IPC IPC_VIA_WINIPC IPC_REMOTE_PACK)
 add_lulesh(lulesh_direct     lulesh-comms-direct.cu COMM_IPC COMM_DIRECT)
 
 # ----- NVSHMEM targets (device-initiated puts need separable compilation) ---

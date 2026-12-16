@@ -37,7 +37,7 @@ module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 
 cd ~/mpiwrap
 
-MPIWRAP=~/mpiwrap/libmpiwrap.so
+WINIPC=~/mpiwrap/libwinipc.so
 ARCH="-gencode arch=compute_90,code=sm_90"
 WU=20
 
@@ -90,7 +90,7 @@ echo "### SECTION 1: stencil -- ranks 2/4/8 x 6 sizes x 3 modes ###"
 for NP in 2 4 8; do
     for SIZE in $STENCIL_SIZES; do
         for MODE in ipc mpi gpu_mpi; do
-            PRE=""; [ "$MODE" = "ipc" ] && PRE="env LD_PRELOAD=$MPIWRAP"
+            PRE=""; [ "$MODE" = "ipc" ] && PRE="env LD_PRELOAD=$WINIPC"
             OUT=$(STENCIL_WARMUP=$WU mpirun -np $NP -x STENCIL_WARMUP \
                     -x UCX_LOG_LEVEL $PRE /tmp/rb_st_${MODE}_$SIZE 2>&1)
             T=$(echo "$OUT" | grep -oP 'Total time: \K[0-9.]+')
@@ -115,7 +115,7 @@ for NP in 2 4 8; do
             fi
             for MODE in direct direct_single buffered gpumpi staged; do
                 PRE=""
-                case $MODE in direct|direct_single|buffered) PRE="env LD_PRELOAD=$MPIWRAP" ;; esac
+                case $MODE in direct|direct_single|buffered) PRE="env LD_PRELOAD=$WINIPC" ;; esac
                 OUT=$(TRANSPOSE_WARMUP=$WU mpirun -np $NP -x TRANSPOSE_WARMUP \
                         -x UCX_LOG_LEVEL $PRE /tmp/rb_tr_${MODE}_$ACC 100 $ORDER 2>&1)
                 R=$(echo "$OUT" | grep -oP 'Rate \(MB/s\): \K[0-9.]+')

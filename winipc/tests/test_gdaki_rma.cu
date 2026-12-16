@@ -1,7 +1,7 @@
 // test_gdaki_rma.cu - device-initiated Put/Get to peers on other nodes (GDAKI)
 //
 // Build with -DMPIW_GDAKI -rdc=true and NVSHMEM (see scripts/jobs/gdaki/run_gdaki_rma.sbatch):
-//   LD_PRELOAD=$MPIWRAP_LIB mpirun -np 2 --map-by ppr:1:node ./test_gdaki_rma
+//   LD_PRELOAD=$WINIPC_LIB mpirun -np 2 --map-by ppr:1:node ./test_gdaki_rma
 // On one node, WINIPC_GDAKI=force NVSHMEM_DISABLE_P2P=1 sends every peer
 // through the NIC too.
 //

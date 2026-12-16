@@ -121,11 +121,11 @@ TARGETS=(
   "ipc         :-DCOMM_IPC:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-gpu.cu"
   "ipc_rp      :-DCOMM_IPC -DIPC_REMOTE_PACK:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-gpu.cu"
   "direct      :-DCOMM_IPC -DCOMM_DIRECT:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-direct.cu"
-  "mpiwrap     :-DCOMM_IPC -DIPC_VIA_MPIWRAP:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-gpu.cu"
-  "mpiwrap_rp  :-DCOMM_IPC -DIPC_VIA_MPIWRAP -DIPC_REMOTE_PACK:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-gpu.cu"
+  "winipc     :-DCOMM_IPC -DIPC_VIA_WINIPC:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-gpu.cu"
+  "winipc_rp  :-DCOMM_IPC -DIPC_VIA_WINIPC -DIPC_REMOTE_PACK:allocator.cu lulesh.cu lulesh-comms.cu lulesh-comms-gpu.cu"
 )
 # Targets that MUST report zero -- the mechanism-localization claim.
-MUST_BE_ZERO="mpiwrap mpiwrap_rp"
+MUST_BE_ZERO="winipc winipc_rp"
 
 echo "==================================================================="
 echo "E7: cudaIpc* call sites per build target (preprocessed TUs)"

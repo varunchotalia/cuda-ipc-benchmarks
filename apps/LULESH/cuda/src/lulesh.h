@@ -286,9 +286,9 @@ public:
    // (GPU memory) mapped into this process via cudaIpcOpenMemHandle, so
    // sends are direct device-to-device cudaMemcpys into the peer's GPU.
    Real_t **d_peerRecv ;
-#ifdef IPC_VIA_MPIWRAP
+#ifdef IPC_VIA_WINIPC
    // Peer pointers come from MPI_Win_create + MPI_Win_shared_query instead
-   // of an explicit handle exchange; libmpiwrap.so (LD_PRELOAD) implements
+   // of an explicit handle exchange; libwinipc.so (LD_PRELOAD) implements
    // the window over device memory with CUDA IPC.
    MPI_Win ipcWin ;
 #endif

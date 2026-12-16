@@ -42,15 +42,15 @@ nvidia-smi -L
 nvidia-smi topo -m
 
 mkdir -p $WORK && git -C $REPO archive $REV | tar -x -C $WORK && cd $WORK || exit 1
-mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include winipc/mpiwrap_ipc.cc \
-    -o libmpiwrap.so -L$CUDA_HOME/lib64 -lcudart -lcuda \
+mpicxx -O2 -fPIC -shared -I$CUDA_HOME/include winipc/winipc.cc \
+    -o libwinipc.so -L$CUDA_HOME/lib64 -lcudart -lcuda \
   || { echo "FAIL: interposer build"; exit 1; }
 MPI_INC=$(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ')
 MPI_LIB="$(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi"
 nvcc -O2 -std=c++17 -gencode arch=compute_90,code=sm_90 $MPI_INC \
     winipc/bench/bench_win_setup.cu -o bench_win_setup $MPI_LIB -ldl \
   || { echo "FAIL: benchmark build"; exit 1; }
-md5sum libmpiwrap.so bench_win_setup
+md5sum libwinipc.so bench_win_setup
 
 run() {   # label, then the rest of the mpirun command line
     local label=$1; shift
@@ -62,7 +62,7 @@ run() {   # label, then the rest of the mpirun command line
     [ $rc = 0 ] || echo "FAILED: $label exit=$rc"
 }
 
-PRE="-x LD_PRELOAD=$WORK/libmpiwrap.so"
+PRE="-x LD_PRELOAD=$WORK/libwinipc.so"
 for t in $(seq 1 $TRIALS); do
   for B in $SIZES; do
     run "trial $t bytes $B host"   ./bench_win_setup host   $REPS $B

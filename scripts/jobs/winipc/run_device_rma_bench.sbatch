@@ -24,15 +24,15 @@ echo "node=$(hostname)  date=$(date -Is)  commit=$(git log -1 --format='%h %s')"
 nvidia-smi -L
 nvidia-smi --query-gpu=clocks.sm,clocks.max.sm --format=csv
 
-source scripts/build/build_mpiwrap.sh || exit 1
-MPIWRAP=$MPIWRAP_LIB
+source scripts/build/build_winipc.sh || exit 1
+WINIPC=$WINIPC_LIB
 
 echo "--- building bench_device_rma ---"
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 \
      -I winipc $(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ') \
      winipc/bench/bench_device_rma.cu -o build/bench_device_rma \
-     "$MPIWRAP" -Xlinker -rpath="$(dirname "$MPIWRAP")" \
+     "$WINIPC" -Xlinker -rpath="$(dirname "$WINIPC")" \
      $(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi -lcuda || {
     echo "FATAL: bench build failed"; exit 1; }
 
-LD_PRELOAD=$MPIWRAP mpirun -np "$SLURM_NTASKS" ./build/bench_device_rma
+LD_PRELOAD=$WINIPC mpirun -np "$SLURM_NTASKS" ./build/bench_device_rma

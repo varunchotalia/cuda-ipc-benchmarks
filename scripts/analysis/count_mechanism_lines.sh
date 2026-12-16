@@ -8,7 +8,7 @@
 # Three numbers the figure needs:
 #   handwritten setup+teardown   comm_ipc_packed.h : commIpcAllocAndMapPacked
 #                                                  + commIpcUnmapAndFreePacked
-#   WinIPC      setup+teardown   comm_mpiwrap.h    : commAllocRecv + commTeardown
+#   WinIPC      setup+teardown   comm_winipc.h    : commAllocRecv + commTeardown
 #   shared steady state          comm_ipc_common.h : token protocol + transfer
 #                                                    machinery, identical for both
 #
@@ -79,9 +79,9 @@ done
 
 IW=0; INSTR=0
 for fn in commAllocRecv commTeardown; do
-    R=$(fn_range "$CD/comm_mpiwrap.h" "$fn"); set -- $R
-    N=$(effective_lines "$CD/comm_mpiwrap.h" "$1" "$2")
-    I=$(instr_lines    "$CD/comm_mpiwrap.h" "$1" "$2")
+    R=$(fn_range "$CD/comm_winipc.h" "$fn"); set -- $R
+    N=$(effective_lines "$CD/comm_winipc.h" "$1" "$2")
+    I=$(instr_lines    "$CD/comm_winipc.h" "$1" "$2")
     printf "  interposed   %-28s lines %3s-%-3s  %3s  (incl %s instr)\n" "$fn" "$1" "$2" "$N" "$I"
     IW=$(( IW + N )); INSTR=$(( INSTR + I ))
 done

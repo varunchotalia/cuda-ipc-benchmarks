@@ -1,6 +1,6 @@
 // internal/probe.cc - the peer delivery probe
 //
-// Part of WinIPC (libmpiwrap.so). Not compiled on its own: mpiwrap_ipc.cc
+// Part of WinIPC (libwinipc.so). Not compiled on its own: winipc.cc
 // #includes every part, in order, into one translation unit.
 
 #include "common.h"

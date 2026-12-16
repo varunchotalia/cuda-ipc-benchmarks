@@ -72,8 +72,8 @@ module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 cd ~/mpiwrap
 
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 NVSHMEM_HOME=/lustre/nvwulf/software/nvidia/hpc_sdk/Linux_x86_64/25.3/comm_libs/12.8/nvshmem
 # The nvwulf openmpi module only prepends PATH/CPATH/LIBRARY_PATH -- it never
 # exports MPI_HOME (only scripts/jobs/nvl72/env_gb200.sh does, for the GB200 side). Under
@@ -124,7 +124,7 @@ echo "build done"
 run_one() {
     local BIN=$1 NP=$2 LABEL=$3 SYNC=$4 SIZE=$5 REP=$6 PRE="" EXTRA="" ENVS=""
     case $LABEL in
-        ipc)     PRE="env LD_PRELOAD=$MPIWRAP" ;;
+        ipc)     PRE="env LD_PRELOAD=$WINIPC" ;;
         nvshmem) EXTRA="-x NVSHMEM_BOOTSTRAP -x LD_LIBRARY_PATH" ;;
     esac
     [ "$SYNC" != "NA" ] && ENVS="-x STENCIL_SYNC"

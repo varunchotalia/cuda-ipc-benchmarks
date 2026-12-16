@@ -11,9 +11,9 @@ module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 
 cd ~/mpiwrap/apps/transpose
 
-MPIWRAP=~/mpiwrap/winipc/libmpiwrap.so
-(cd ~/mpiwrap/winipc && mpicxx -O2 -fPIC -shared mpiwrap_ipc.cc \
-    -I$CUDA_HOME/include -L$CUDA_HOME/lib64 -lcudart -o libmpiwrap.so)
+WINIPC=~/mpiwrap/winipc/libwinipc.so
+(cd ~/mpiwrap/winipc && mpicxx -O2 -fPIC -shared winipc.cc \
+    -I$CUDA_HOME/include -L$CUDA_HOME/lib64 -lcudart -o libwinipc.so)
 
 SRC=src/transpose_ipc.cu
 # The nvwulf openmpi module never exports MPI_HOME; without this the two lines
@@ -46,9 +46,9 @@ echo "############## WITH ACCUMULATION ##############"
 for SIZE in $SIZES; do
     echo ""
     echo "--- Matrix size: ${SIZE} x ${SIZE} ---"
-    echo "Direct (per-phase):";        LD_PRELOAD=$MPIWRAP mpirun -np ${SLURM_NTASKS} ./direct $ITERS $SIZE
-    echo "Direct (single-kernel):";    LD_PRELOAD=$MPIWRAP mpirun -np ${SLURM_NTASKS} ./direct_single $ITERS $SIZE
-    echo "Buffered:";                  LD_PRELOAD=$MPIWRAP mpirun -np ${SLURM_NTASKS} ./buffered $ITERS $SIZE
+    echo "Direct (per-phase):";        LD_PRELOAD=$WINIPC mpirun -np ${SLURM_NTASKS} ./direct $ITERS $SIZE
+    echo "Direct (single-kernel):";    LD_PRELOAD=$WINIPC mpirun -np ${SLURM_NTASKS} ./direct_single $ITERS $SIZE
+    echo "Buffered:";                  LD_PRELOAD=$WINIPC mpirun -np ${SLURM_NTASKS} ./buffered $ITERS $SIZE
     echo "GPU-aware MPI:";             mpirun -np ${SLURM_NTASKS} ./gpumpi $ITERS $SIZE
     echo "Staged MPI:";               mpirun -np ${SLURM_NTASKS} ./staged $ITERS $SIZE
 done
@@ -58,9 +58,9 @@ echo "############## WITHOUT ACCUMULATION ##############"
 for SIZE in $SIZES; do
     echo ""
     echo "--- Matrix size: ${SIZE} x ${SIZE} ---"
-    echo "Direct (per-phase, no accum):";     LD_PRELOAD=$MPIWRAP mpirun -np ${SLURM_NTASKS} ./direct_noaccum $ITERS $SIZE
-    echo "Direct (single-kernel, no accum):"; LD_PRELOAD=$MPIWRAP mpirun -np ${SLURM_NTASKS} ./direct_single_noaccum $ITERS $SIZE
-    echo "Buffered (no accum):";              LD_PRELOAD=$MPIWRAP mpirun -np ${SLURM_NTASKS} ./buffered_noaccum $ITERS $SIZE
+    echo "Direct (per-phase, no accum):";     LD_PRELOAD=$WINIPC mpirun -np ${SLURM_NTASKS} ./direct_noaccum $ITERS $SIZE
+    echo "Direct (single-kernel, no accum):"; LD_PRELOAD=$WINIPC mpirun -np ${SLURM_NTASKS} ./direct_single_noaccum $ITERS $SIZE
+    echo "Buffered (no accum):";              LD_PRELOAD=$WINIPC mpirun -np ${SLURM_NTASKS} ./buffered_noaccum $ITERS $SIZE
     echo "GPU-aware MPI (no accum):";         mpirun -np ${SLURM_NTASKS} ./gpumpi_noaccum $ITERS $SIZE
     echo "Staged MPI (no accum):";            mpirun -np ${SLURM_NTASKS} ./staged_noaccum $ITERS $SIZE
 done

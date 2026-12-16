@@ -2,7 +2,7 @@
 // metadata, the construction timers, small helpers, the GDAKI state the MPI
 // entry points read, and forward declarations of each part's entry points.
 //
-// Part of WinIPC (libmpiwrap.so). Not compiled on its own: mpiwrap_ipc.cc
+// Part of WinIPC (libwinipc.so). Not compiled on its own: winipc.cc
 // #includes every part, in order, into one translation unit.
 #pragma once
 
@@ -125,7 +125,7 @@ static bool ranks_span_nodes(MPI_Comm comm) {
 }
 
 // ============================================================================
-// GDAKI STATE (owned by gdaki.cc; MPI_Finalize in mpiwrap_ipc.cc reads it too)
+// GDAKI STATE (owned by gdaki.cc; MPI_Finalize in winipc.cc reads it too)
 // ============================================================================
 
 static const mpiw_gdaki_ops* g_gdaki_ops = nullptr;

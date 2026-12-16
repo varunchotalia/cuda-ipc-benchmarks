@@ -36,8 +36,8 @@ set -uo pipefail
 module load cuda12.8/toolkit/12.8.1 openmpi/gcc14.3/4.1.8 gcc/14.3.0
 cd ~/mpiwrap
 export REPO=~/mpiwrap
-source $REPO/scripts/build/build_mpiwrap.sh
-MPIWRAP=$MPIWRAP_LIB
+source $REPO/scripts/build/build_winipc.sh
+WINIPC=$WINIPC_LIB
 NVSHMEM_HOME=/lustre/nvwulf/software/nvidia/hpc_sdk/Linux_x86_64/25.3/comm_libs/12.8/nvshmem
 MPI_HOME="${MPI_HOME:-$(dirname "$(dirname "$(command -v mpicc)")")}"
 export LD_LIBRARY_PATH=$NVSHMEM_HOME/lib:$LD_LIBRARY_PATH
@@ -81,7 +81,7 @@ echo "build done"
 run_one() {   # $1=tag $2=order $3=rep
     local TAG=$1 ORDER=$2 REP=$3 PRE="" EXTRA="" OUT R V
     case $TAG in
-        single_ipc|perphase_ipc|buffered_ipc) PRE="env LD_PRELOAD=$MPIWRAP" ;;
+        single_ipc|perphase_ipc|buffered_ipc) PRE="env LD_PRELOAD=$WINIPC" ;;
         nv*) EXTRA="-x NVSHMEM_BOOTSTRAP -x LD_LIBRARY_PATH" ;;
     esac
     OUT=$(TRANSPOSE_WARMUP=20 mpirun -np 4 -x TRANSPOSE_WARMUP -x UCX_LOG_LEVEL \

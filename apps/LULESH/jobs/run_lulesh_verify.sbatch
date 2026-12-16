@@ -32,13 +32,13 @@ export UCX_LOG_LEVEL=error
 # Build the interposer from source rather than trusting the checked-out
 # artifact. The .so is gitignored, so the tree can carry a binary built from
 # anything -- two hand-built copies had already drifted apart, and different
-# harnesses loaded different ones. build_mpiwrap.sh builds WinIPC, exports
-# MPIWRAP_LIB and
+# harnesses loaded different ones. build_winipc.sh builds WinIPC, exports
+# WINIPC_LIB and
 # prints the build's provenance (md5 + interposed symbol list) into this job's
 # log, so "which binary produced this number" is answerable afterwards.
 # It must run BEFORE the variant loop so a compile error costs a minute
 # instead of the whole slot.
-source ~/mpiwrap/scripts/build/build_mpiwrap.sh
+source ~/mpiwrap/scripts/build/build_winipc.sh
 
 cd ~/mpiwrap/apps/LULESH/cuda/src
 make -j8 all
@@ -49,14 +49,14 @@ echo "Node: $(hostname)"
 nvidia-smi topo -m
 
 SIZE=45
-VARIANTS="staged gpumpi shmwin ipc ipc_rp mpiwrap mpiwrap_rp nvshmem direct"
+VARIANTS="staged gpumpi shmwin ipc ipc_rp winipc winipc_rp nvshmem direct"
 declare -A ENERGY ELAPSED FOM
 
 for V in $VARIANTS; do
     echo ""
     echo "=== LULESH $V: 8 ranks, 8 GPUs, -s $SIZE, full run to t=0.01 ==="
     case $V in
-        mpiwrap|mpiwrap_rp) PRELOAD="-x LD_PRELOAD=$MPIWRAP_LIB" ;;
+        winipc|winipc_rp) PRELOAD="-x LD_PRELOAD=$WINIPC_LIB" ;;
         *)                  PRELOAD="" ;;
     esac
     mpirun -np 8 $PRELOAD -x UCX_LOG_LEVEL \

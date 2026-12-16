@@ -77,22 +77,14 @@ import csv, os
 
 CSV = os.path.join(os.path.dirname(__file__), "..", "..", "results", "lulesh", "lulesh_results.csv")
 CATEGORY = {  # variant -> plot category
-    "direct": "C", "ipc_rp": "B", "mpiwrap_rp": "B",
-    "ipc": "A", "mpiwrap": "A", "nvshmem": "A",
+    "direct": "C", "ipc_rp": "B", "winipc_rp": "B",
+    "ipc": "A", "winipc": "A", "nvshmem": "A",
     "gpumpi": "T", "staged": "T", "shmwin": "W",
 }
 
-# variant key -> label drawn on the figure. The interposed-window backend was
-# renamed mpiwrap -> WinIPC, but the CSV keys, the make targets and the binary
-# names are still `mpiwrap*`: renaming those would break the queued Slurm jobs,
-# whose script text Slurm froze at submit time. So the rename lives here, at the
-# display edge, and the recorded data keeps its original keys. Drop this map
-# once the build-side identifiers are renamed too.
-DISPLAY = {"mpiwrap": "winipc", "mpiwrap_rp": "winipc_rp"}
-
-
+# variant key -> label drawn on the figure (the keys are the labels).
 def label(v):
-    return DISPLAY.get(v, v)
+    return v
 
 
 def load(path=CSV):
@@ -262,7 +254,7 @@ save(fig, "plots/lulesh/lulesh_variants_sxm.pdf")
 fig, ax = plt.subplots(figsize=(COL_W, 2.45))
 modes      = ["A\npack + copy", "B\nremote-pack", "C\ndirect writes"]
 IPC_V  = ["ipc", "ipc_rp", "direct"]
-WIN_V = ["mpiwrap", "mpiwrap_rp", None]
+WIN_V = ["winipc", "winipc_rp", None]
 
 
 def bar_value(v):

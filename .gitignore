@@ -64,7 +64,7 @@ build_*.log
 # Scratch copy of the benchmark tree ("cuda-ipc-benchmarks 2", 26 MB). A local
 # duplicate of sources that already live in this repo, kept only for diffing
 # against an older checkout. Never commit it: two divergent copies of the same
-# benchmark is exactly how libmpiwrap.so went stale in three different builds.
+# benchmark is exactly how libwinipc.so went stale in three different builds.
 /test/
 
 # CloverLeaf: was a submodule pointing at upstream UoB-HPC/CloverLeaf. Dropped

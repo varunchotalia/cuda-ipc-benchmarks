@@ -1,6 +1,6 @@
 // internal/gdaki.cc - GDAKI windows: inter-node device RMA via the NIC
 //
-// Part of WinIPC (libmpiwrap.so). Not compiled on its own: mpiwrap_ipc.cc
+// Part of WinIPC (libwinipc.so). Not compiled on its own: winipc.cc
 // #includes every part, in order, into one translation unit.
 
 #include "common.h"

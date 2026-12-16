@@ -3,7 +3,7 @@
 First cut of the device API from the MPI RMA working group proposal
 (mpiwg-rma/mpi-standard PR #13), built on the WinIPC interposer:
 
-- `MPIX_Win_get_device_handle` (`winipc/mpiwrap_ipc.cc`) copies the
+- `MPIX_Win_get_device_handle` (`winipc/winipc.cc`) copies the
   window's per-rank peer table into device memory (`winipc/include/winipc_dev_win.h`).
 - `MPIX_Put`, `MPIX_Get` and `MPIX_Win_flush_all` with a thread/warp/block
   scope (`winipc/include/winipc_device.cuh`).

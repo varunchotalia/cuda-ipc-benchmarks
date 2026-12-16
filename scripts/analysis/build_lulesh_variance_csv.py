@@ -35,6 +35,8 @@ import os
 import re
 import sys
 
+# Logs from before December 2026 name the WinIPC variants by the old name.
+OLD_NAMES = {"mpiwrap": "winipc", "mpiwrap_rp": "winipc_rp"}
 VARIANT_RE = re.compile(r"^=== LULESH (\S+): (\d+) ranks, .*-s (\d+)")
 NODE_RE    = re.compile(r"^Node:\s*(\S+)")
 ITER_RE    = re.compile(r"Iteration count\s*=\s*(\d+)")
@@ -65,7 +67,7 @@ def parse_log(path):
             if m:
                 if cur:
                     yield cur
-                cur = {"variant": m.group(1), "ranks": int(m.group(2)),
+                cur = {"variant": OLD_NAMES.get(m.group(1), m.group(1)), "ranks": int(m.group(2)),
                        "size": int(m.group(3)), "jobid": jobid, "node": node}
                 continue
             if cur is None:
@@ -130,7 +132,7 @@ def check_pairing(rows):
     return True
 
 
-PAIRS = [("mpiwrap", "ipc", "A"), ("mpiwrap_rp", "ipc_rp", "C")]
+PAIRS = [("winipc", "ipc", "A"), ("winipc_rp", "ipc_rp", "C")]
 
 
 def report_pairs(rows):

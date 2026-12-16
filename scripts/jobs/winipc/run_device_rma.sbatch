@@ -26,19 +26,19 @@ export UCX_LOG_LEVEL=error   # quieter logs; does not change transport choice
 echo "node=$(hostname)  date=$(date -Is)  commit=$(git log -1 --format='%h %s')"
 nvidia-smi -L
 
-source scripts/build/build_mpiwrap.sh || exit 1
-MPIWRAP=$MPIWRAP_LIB
+source scripts/build/build_winipc.sh || exit 1
+WINIPC=$WINIPC_LIB
 
 echo "--- building test_device_rma ---"
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 \
      -I winipc $(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ') \
      winipc/tests/test_device_rma.cu -o build/test_device_rma \
-     "$MPIWRAP" -Xlinker -rpath="$(dirname "$MPIWRAP")" \
+     "$WINIPC" -Xlinker -rpath="$(dirname "$WINIPC")" \
      $(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi -lcuda || {
     echo "FATAL: test build failed"; exit 1; }
 
 for NP in $(echo 2 "$SLURM_NTASKS" | tr ' ' '\n' | sort -nu); do
     echo ""
     echo "=== np=$NP ==="
-    LD_PRELOAD=$MPIWRAP mpirun -np "$NP" ./build/test_device_rma
+    LD_PRELOAD=$WINIPC mpirun -np "$NP" ./build/test_device_rma
 done

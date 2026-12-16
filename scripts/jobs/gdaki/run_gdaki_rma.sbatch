@@ -45,22 +45,22 @@ mkdir -p "$WORK" && cd "$WORK" || exit 1
 MPI_INC=$(mpicc --showme:incdirs | xargs -n1 printf -- '-I%s ')
 MPI_LIB="$(mpicc --showme:libdirs | xargs -n1 printf -- '-L%s ') -lmpi"
 I=$SRC/winipc
-mpicxx -O2 -fPIC -shared -I"$CUDA_HOME/include" "$I/mpiwrap_ipc.cc" -o libmpiwrap.so \
+mpicxx -O2 -fPIC -shared -I"$CUDA_HOME/include" "$I/winipc.cc" -o libwinipc.so \
     -L"$CUDA_HOME/lib64" -lcudart -lcuda || { echo "FATAL: interposer build"; exit 1; }
 nvcc -O3 -std=c++17 -rdc=true -gencode arch=compute_90,code=sm_90 -DMPIW_GDAKI \
     -I"$I" -I"$N/include" $MPI_INC "$I/tests/test_gdaki_rma.cu" "$N/lib/libnvshmem_device.a" \
-    -o test_gdaki_rma "$WORK/libmpiwrap.so" -Xlinker -rpath="$WORK" \
+    -o test_gdaki_rma "$WORK/libwinipc.so" -Xlinker -rpath="$WORK" \
     -L"$N/lib" -lnvshmem_host $MPI_LIB -lcuda || { echo "FATAL: gdaki test build"; exit 1; }
 nvcc -O3 -std=c++17 -gencode arch=compute_90,code=sm_90 -I"$I" $MPI_INC \
-    "$I/tests/test_device_rma.cu" -o test_device_rma "$WORK/libmpiwrap.so" \
+    "$I/tests/test_device_rma.cu" -o test_device_rma "$WORK/libwinipc.so" \
     -Xlinker -rpath="$WORK" $MPI_LIB -lcuda || { echo "FATAL: device test build"; exit 1; }
-md5sum libmpiwrap.so test_gdaki_rma test_device_rma
+md5sum libwinipc.so test_gdaki_rma test_device_rma
 
 # label, extra env (space-separated K=V, or -), then mpirun options
 run() {
     local label=$1 envs=$2; shift 2
     local full=$LOGS/gdaki_rma_${SLURM_JOB_ID}_${label%%.*}.full
-    local xs=(-x LD_PRELOAD="$WORK/libmpiwrap.so" -x LD_LIBRARY_PATH -x UCX_LOG_LEVEL
+    local xs=(-x LD_PRELOAD="$WORK/libwinipc.so" -x LD_LIBRARY_PATH -x UCX_LOG_LEVEL
               -x NVSHMEM_DEBUG=INFO)
     if [ "$envs" != "-" ]; then for kv in $envs; do xs+=(-x "$kv"); done; fi
     echo ""

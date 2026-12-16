@@ -1,6 +1,6 @@
 // bench_device_rma.cu - overhead of MPIX_Put/MPIX_Get over raw pointer access
 //
-//   LD_PRELOAD=$MPIWRAP_LIB mpirun -np 1 ./bench_device_rma
+//   LD_PRELOAD=$WINIPC_LIB mpirun -np 1 ./bench_device_rma
 //
 // Rank 0 targets rank 1, so np=1 measures the same device (the target is my
 // own window) and np=2 the neighbour GPU, over NVLink on one node. Only rank 0
