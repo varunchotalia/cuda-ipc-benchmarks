@@ -5,7 +5,7 @@ Interprocess Communication* (Chotalia, Schuchart, Hammond). WinIPC, an MPI
 profiling-interface library, gives applications CUDA IPC peer pointers through
 `MPI_Win_allocate` / `MPI_Win_shared_query` / `MPI_Win_free`. To see how it
 works and what it does not support, start with
-[mpi-intercept/README.md](mpi-intercept/README.md). The repository
+[winipc/README.md](winipc/README.md). The repository
 also holds the three case studies (distributed transpose, five-point stencil,
 CUDA LULESH) and the comparison baselines (GPU-aware MPI, host-staged MPI,
 NVSHMEM, a host shared window).
@@ -14,20 +14,20 @@ NVSHMEM, a host shared window).
 
 | Paper | File | Generator | Data |
 |---|---|---|---|
-| Fig. 3, Table III | `plots/transpose_ipc_accum.pdf`, `plots/transpose_ipc_noaccum.pdf` | `plots/make_transpose_plots.py` | `results/transpose_90161.csv` |
-| Fig. 4, Table IV | `plots/stencil_speedup.pdf` | `plots/make_stencil_plots.py` | `results/stencil_results.txt` |
-| Fig. 5 | `plots/lulesh_variants_sxm.pdf` | `plots/make_lulesh_plots.py` | `results/lulesh_variance.csv` |
-| Table I | — | `scripts/count_mechanism_lines.sh`, `scripts/check_no_ipc_calls.sh` | `results/table1_provenance.md` |
-| Fig. 6, Table V | `plots/gb200_transpose.pdf`, `plots/gb200_stencil.pdf` | not public | collaborator runs on a GB200 system; the per-run records are not public |
+| Fig. 3, Table III | `plots/transpose/transpose_ipc_accum.pdf`, `plots/transpose/transpose_ipc_noaccum.pdf` | `plots/transpose/make_transpose_plots.py` | `results/transpose/transpose_90161.csv` |
+| Fig. 4, Table IV | `plots/stencil/stencil_speedup.pdf` | `plots/stencil/make_stencil_plots.py` | `results/stencil/stencil_results.txt` |
+| Fig. 5 | `plots/lulesh/lulesh_variants_sxm.pdf` | `plots/lulesh/make_lulesh_plots.py` | `results/lulesh/lulesh_variance.csv` |
+| Table I | — | `scripts/analysis/count_mechanism_lines.sh`, `scripts/analysis/check_no_ipc_calls.sh` | `results/provenance/table1_provenance.md` |
+| Fig. 6, Table V | `plots/gb200/gb200_transpose.pdf`, `plots/gb200/gb200_stencil.pdf` | not public | collaborator runs on a GB200 system; the per-run records are not public |
 
 Commit hashes from before 2026-09-23 that no longer resolve are listed in
-`results/commit_hash_map_2026-09-23.md`.
+`results/provenance/commit_hash_map_2026-09-23.md`.
 
 > **Naming.** The MPI-window interposer and its halo-exchange backend are now
 > called **WinIPC**; they were previously called *mpiwrap*. The rename is
 > complete in prose, figures and comments. It is **not** yet applied to
-> filenames or build identifiers — `libmpiwrap.so`, `mpi-intercept/mpiwrap_ipc.cc`,
-> `LULESH/cuda/src/comm/comm_mpiwrap.h`, `scripts/build_mpiwrap.sh`, the
+> filenames or build identifiers — `libmpiwrap.so`, `winipc/mpiwrap_ipc.cc`,
+> `apps/LULESH/cuda/src/comm/comm_mpiwrap.h`, `scripts/build/build_mpiwrap.sh`, the
 > `mpiwrap`/`mpiwrap_rp` make targets, the `lulesh_mpiwrap*` binaries, the
 > `IPC_VIA_MPIWRAP` macro and the `$MPIWRAP_LIB` variable all keep their old
 > spelling, because Slurm freezes a job's script text at submit time and queued
@@ -37,27 +37,10 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 ## Structure
 
 ```
-├── transpose/                      # Matrix transpose benchmark (B = A^T or B += A^T)
-│   ├── transpose_ipc.cu               # IPC + MPI modes (COMM_MODE 0–3, SINGLE_KERNEL)
-│   ├── transpose_nvshmem.cu           # NVSHMEM modes (direct, buffered, single-kernel)
-│   ├── Makefile                       # Builds all IPC/MPI variants
-│   └── Makefile_nvshmem               # Builds all NVSHMEM variants
-│
-├── stencil/                        # 2D 5-point stencil benchmark
-│   ├── stencil_ipc.cu                 # Ghost row exchange via CUDA IPC
-│   ├── stencil_mpi.cu                  # Ghost row exchange via staged MPI (D2H/H2D)
-│   └── stencil_gpu_mpi.cu              # Ghost row exchange via GPU-aware MPI (no staging)
-│
-├── LULESH/                         # LLNL LULESH (CUDA) with pluggable halo-exchange backends
-│   ├── cuda/src/                      # solver + comm layer (see LULESH section below)
-│   ├── run_lulesh.sbatch              # benchmark sweep: all 9 binaries × sizes 45–100
-│   ├── run_lulesh_verify.sbatch       # all 9 binaries, full run, energy cross-check
-│   └── omp_4.0/ openacc/ stdpar/      # unmodified upstream LULESH variants
-│
-├── mpi-intercept/                  # WinIPC: MPI interposer for transparent CUDA IPC
+├── winipc/                         # WinIPC: MPI interposer for transparent CUDA IPC
 │   ├── mpiwrap_ipc.cc                 # Intercepts MPI_Win_create/allocate/shared_query/free, plus
-│   │                                  #   MPIX_Win_get_device_handle; #includes winipc/
-│   ├── winipc/                        # what those calls use: common.h, fabric.cc (fabric handles
+│   │                                  #   MPIX_Win_get_device_handle; #includes internal/
+│   ├── internal/                      # what those calls use: common.h, fabric.cc (fabric handles
 │   │                                  #   across NVLink nodes), probe.cc, gdaki.cc
 │   ├── include/                       # what apps include: winipc_device.cuh (MPIX_Put/Get/
 │   │                                  #   Win_flush_all), winipc_dev_win.h (device-side window)
@@ -67,22 +50,44 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 │   └── bench/                         # bench_ipc.cu + bench_kernels.cu (IPC-window bandwidth/
 │                                      #   latency/atomics), device RMA, GDAKI, window setup
 │
-├── plots/                          # Paper figures (PDF) and their generators
-│   ├── make_transpose_plots.py        #   Fig. 3
-│   ├── make_stencil_plots.py          #   Fig. 4
-│   ├── make_lulesh_plots.py           #   Fig. 5
-│   └── gb200_*.pdf                    #   Fig. 6
-│
-├── results/                        # Committed records behind the paper (raw *.out logs are not tracked)
-│   ├── transpose_90161.csv            #   every transpose run behind Fig. 3 / Table III
-│   ├── stencil_results.txt            #   Table IV / Fig. 4
-│   ├── lulesh_variance.csv            #   Fig. 5
-│   └── *.md                           #   investigation notes; each says what it supports
+├── apps/                           # The three benchmark applications; each has jobs/ (sbatch)
+│   ├── transpose/                     # Matrix transpose (B = A^T or B += A^T)
+│   │   ├── src/transpose_ipc.cu       #   IPC + MPI modes (COMM_MODE 0–3, SINGLE_KERNEL)
+│   │   ├── src/transpose_nvshmem.cu   #   NVSHMEM modes (direct, buffered, single-kernel)
+│   │   ├── Makefile                   #   all IPC/MPI variants
+│   │   ├── Makefile_nvshmem           #   all NVSHMEM variants
+│   │   └── jobs/                      #   run_transpose_all, run_nvshmem_all, figure runs
+│   ├── stencil/                       # 2D 5-point stencil
+│   │   ├── src/                       #   stencil_ipc.cu (CUDA IPC), stencil_mpi.cu (staged MPI),
+│   │   │                              #   stencil_gpu_mpi.cu (GPU-aware MPI), NVSHMEM variant
+│   │   └── jobs/
+│   └── LULESH/                        # LLNL LULESH (CUDA) with pluggable halo-exchange backends
+│       ├── cuda/src/                  #   solver + comm layer (see LULESH section below)
+│       ├── jobs/                      #   run_lulesh (size sweep), run_lulesh_verify (energy check)
+│       └── omp_4.0/ openacc/ stdpar/  #   unmodified upstream LULESH variants
 │
 ├── scripts/
-│   ├── run_transpose_all.sbatch       # Builds and runs all IPC/MPI transpose variants
-│   ├── run_nvshmem_all.sbatch         # Builds and runs all NVSHMEM transpose variants
-│   └── run_nvl72.sh                   # Multi-node NVLink suite (see Build & Run below)
+│   ├── build/build_mpiwrap.sh         # Builds libmpiwrap.so; sourced by the job scripts
+│   ├── jobs/                          # Jobs that are not about one app:
+│   │                                  #   winipc/ (device RMA, window setup), gdaki/,
+│   │                                  #   nvl72/ (multi-node NVLink suite, see Build & Run),
+│   │                                  #   paper/ (the consolidated re-baseline)
+│   └── analysis/                      # Builds the results CSVs; Table I line and call counts
+│
+├── plots/                          # Paper figures (PDF) and their generators, one folder each:
+│   ├── transpose/                     #   Fig. 3 (make_transpose_plots.py)
+│   ├── stencil/                       #   Fig. 4 (make_stencil_plots.py)
+│   ├── lulesh/                        #   Fig. 5 (make_lulesh_plots.py)
+│   ├── gb200/                         #   Fig. 6
+│   └── poster/
+│
+├── results/                        # Committed records behind the paper (raw *.out logs are not tracked)
+│   ├── transpose/                     #   transpose_90161.csv: every run behind Fig. 3 / Table III
+│   ├── stencil/                       #   stencil_results.txt: Table IV / Fig. 4
+│   ├── lulesh/                        #   lulesh_variance.csv: Fig. 5; the UCX experiment logs
+│   ├── winipc/                        #   device RMA, GDAKI, window setup, cross-island IPC
+│   └── provenance/                    #   where each table's numbers came from
+│                                      # Each *.md says what it supports.
 └── CMakeLists.txt                  # One-command build for everything (see Build & Run below)
 ```
 
@@ -110,17 +115,17 @@ The fallback needs both ranks of a pair to agree on IPC vs. MPI, which
 WinIPC's delivery probe guarantees by default, and (like the rest of the
 IPC/WinIPC family) it requires a working CUDA-aware MPI to actually send
 the fallback messages — see
-[LULESH/cuda/README.md](LULESH/cuda/README.md#the-six-variants) for the
+[apps/LULESH/cuda/README.md](apps/LULESH/cuda/README.md#the-six-variants) for the
 full explanation.
 
 ## LULESH
 
-`LULESH/cuda` is LLNL's CUDA LULESH with the halo exchange refactored into
+`apps/LULESH/cuda` is LLNL's CUDA LULESH with the halo exchange refactored into
 six pluggable backends (staged / gpumpi / shmwin / ipc / WinIPC / nvshmem)
 plus three send modes for the IPC/WinIPC family (pack+copy, remote-pack,
 direct field writes). One binary per variant; all reproduce the staged
 baseline's reported Final Origin Energy on the full sedov run. See
-[LULESH/cuda/README.md](LULESH/cuda/README.md) for the variant/mode tables,
+[apps/LULESH/cuda/README.md](apps/LULESH/cuda/README.md) for the variant/mode tables,
 results, file map, and build instructions.
 
 ## Key Findings
@@ -152,12 +157,12 @@ GPU-aware MPI at order 6912, and single-kernel direct is 8.1× and 19.8×. The
 paper gives the placement and caveats.
 
 **Not reported.** The intra-node NVSHMEM transpose comparison does not
-reproduce on this cluster; see `results/nvshmem_not_reproducible.md`.
+reproduce on this cluster; see `results/transpose/nvshmem_not_reproducible.md`.
 
 ## Hardware
 
 nvwulf cluster, Stony Brook University IACS. GPU interconnect differs per
-node type (details in [LULESH/cuda/README.md](LULESH/cuda/README.md)):
+node type (details in [apps/LULESH/cuda/README.md](apps/LULESH/cuda/README.md)):
 
 - `h200x8-03`: 8× H200 SXM (141 GB HBM3e) — NVSwitch, all-to-all NVLink
 - `h200x8-01/02/04`, `h200x4`: H200 NVL — two 4-GPU NVLink islands per
@@ -191,8 +196,8 @@ cmake --build build -j
 # and energy cross-checks handled for you. Inside a Slurm allocation it picks
 # `srun --mpi=pmix --ntasks-per-node=$GPUS_PER_NODE -n` itself. If you set
 # LAUNCH by hand, keep --ntasks-per-node, or ranks will not land one per GPU.
-bash scripts/run_nvl72.sh
-# With an HPC-X toolchain, `source scripts/env_gb200.sh` first (it needs
+bash scripts/jobs/nvl72/run_nvl72.sh
+# With an HPC-X toolchain, `source scripts/jobs/nvl72/env_gb200.sh` first (it needs
 # CUDA_HOME, HPCX_HOME and NVSHMEM_HOME set), in the same shell as the build.
 ```
 
@@ -212,7 +217,7 @@ CUDA_HOME=$(dirname $(dirname $(which nvcc)))
 MPI_HOME=$(dirname $(dirname $(which mpicc)))
 g++ -O2 -fPIC -shared \
     -I${CUDA_HOME}/include -I${MPI_HOME}/include \
-    mpi-intercept/mpiwrap_ipc.cc \
+    winipc/mpiwrap_ipc.cc \
     -o libmpiwrap.so \
     -L${CUDA_HOME}/lib64 -L${CUDA_HOME}/lib64/stubs -lcudart -lcuda \
     -L${MPI_HOME}/lib -lmpi
@@ -240,7 +245,7 @@ mpirun -np 4 ./staged 100 4096
 # Or submit everything via sbatch (handles LD_PRELOAD automatically).
 # The sbatch scripts assume the repository is checked out at ~/mpiwrap;
 # edit their `cd` lines if yours is elsewhere.
-sbatch scripts/run_transpose_all.sbatch
+sbatch apps/transpose/jobs/run_transpose_all.sbatch
 ```
 
 ### Transpose (NVSHMEM modes)
@@ -257,7 +262,7 @@ mpirun -np 4 ./nvshmem_direct_single 100 4096
 mpirun -np 4 ./nvshmem_buffered 100 4096
 
 # Or via sbatch (same ~/mpiwrap assumption as above)
-sbatch scripts/run_nvshmem_all.sbatch
+sbatch apps/transpose/jobs/run_nvshmem_all.sbatch
 ```
 
 ### Stencil

@@ -58,7 +58,7 @@ def save(fig, path):
     # differently, so `git status` cannot distinguish "this figure's data
     # changed" from "the generator ran again" -- which is precisely the
     # confusion that let stale figures sit beside fresh tables (see the
-    # provenance note in results/transpose_results.md). With it, a figure shows
+    # provenance note in results/transpose/transpose_results.md). With it, a figure shows
     # up as modified only when its numbers actually moved.
     fig.savefig(path, metadata={"CreationDate": None})
     plt.close(fig)

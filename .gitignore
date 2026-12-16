@@ -46,10 +46,10 @@ nvshmem_direct_noaccum
 nvshmem_buffered_noaccum
 stencil_nvshmem
 test_shm_win
-/transpose/direct*
-/transpose/buffered*
-/transpose/gpumpi*
-/transpose/staged*
+/apps/transpose/direct*
+/apps/transpose/buffered*
+/apps/transpose/gpumpi*
+/apps/transpose/staged*
 *.nsys-rep
 *.sqlite
 build_cmake_test/
