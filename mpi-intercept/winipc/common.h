@@ -13,7 +13,7 @@
 #include <mpi.h>
 #include <cuda_runtime_api.h>
 #include <cuda.h>
-#include "../mpiw_dev_win.h"
+#include "../include/winipc_dev_win.h"
 
 #define LOG(fmt, ...) fprintf(stderr, "[winipc] " fmt "\n", ##__VA_ARGS__)
 

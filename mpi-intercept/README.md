@@ -18,7 +18,7 @@ which kernels can load from and store to.
 | `MPI_Win_create` | If `base` is a device pointer, exchanges IPC handles. Host memory passes straight through. |
 | `MPI_Win_shared_query` | Returns the target's device pointer, size and `disp_unit`. |
 | `MPI_Win_free` | Unmaps peers and frees memory WinIPC allocated. |
-| `MPIX_Win_get_device_handle` | Extension (proposed `MPI_Win_get_device_handle`, mpiwg-rma PR #13). Returns a device-side window for `MPIX_Put` / `MPIX_Get` / `MPIX_Win_flush_all` in [mpiw_device.cuh](mpiw_device.cuh). |
+| `MPIX_Win_get_device_handle` | Extension (proposed `MPI_Win_get_device_handle`, mpiwg-rma PR #13). Returns a device-side window for `MPIX_Put` / `MPIX_Get` / `MPIX_Win_flush_all` in [include/winipc_device.cuh](include/winipc_device.cuh). |
 
 All other MPI calls go to the real MPI library unchanged.
 
@@ -135,7 +135,7 @@ The `stubs` directory is only needed on machines without a GPU driver, such as l
 |---|---|
 | `mpiwrap_ipc.cc` | The interposer: the intercepted MPI calls and `MPIX_Win_get_device_handle`. Includes `winipc/` (one translation unit) |
 | `winipc/` | What those calls use: `common.h` (window metadata, timers, helpers), `fabric.cc` (fabric handles), `probe.cc` (delivery probe), `gdaki.cc` (inter-node device RMA) |
-| `mpiw_dev_win.h`, `mpiw_device.cuh` | Device-side window and `MPIX_Put`/`Get`/`Win_flush_all` |
+| `include/` | What apps include: `winipc_device.cuh` (`MPIX_Put`/`Get`/`Win_flush_all`) and `winipc_dev_win.h` (device-side window, shared with the interposer) |
 | `tests/test_ipc_win.cu`, `bench/bench_ipc.cu`, `bench/bench_kernels.cu` | Sanity check: bandwidth, latency and atomics between 2 GPUs |
 | `tests/test_device_rma.cu`, `bench/bench_device_rma.cu` | Device RMA test and benchmark |
 | `tests/test_gdaki_rma.cu`, `bench/bench_gdaki.cu` | Inter-node device RMA test, and GDAKI vs host MPI |

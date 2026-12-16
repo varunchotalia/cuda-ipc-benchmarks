@@ -22,7 +22,7 @@
 //    goes through the NIC.
 //
 // NVSHMEM itself is called only through g_gdaki_ops, which the app registers
-// (see mpiw_gdaki_ops in mpiw_dev_win.h for why).
+// (see mpiw_gdaki_ops in winipc_dev_win.h for why).
 
 static int gdaki_mode() {
     const char* v = getenv("WINIPC_GDAKI");

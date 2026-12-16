@@ -53,7 +53,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#include "../mpiw_device.cuh"
+#include "../include/winipc_device.cuh"
 
 #define MAXB    (2u << 20)   // largest message, bytes
 #define MAXBLK  32

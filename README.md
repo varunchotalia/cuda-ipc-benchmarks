@@ -59,7 +59,8 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 │   │                                  #   MPIX_Win_get_device_handle; #includes winipc/
 │   ├── winipc/                        # what those calls use: common.h, fabric.cc (fabric handles
 │   │                                  #   across NVLink nodes), probe.cc, gdaki.cc
-│   ├── mpiw_dev_win.h, mpiw_device.cuh  # Device-side window: MPIX_Put/Get/Win_flush_all
+│   ├── include/                       # what apps include: winipc_device.cuh (MPIX_Put/Get/
+│   │                                  #   Win_flush_all), winipc_dev_win.h (device-side window)
 │   ├── tests/                         # test_ipc_win.cu (interposer sanity check, see root
 │   │                                  #   CMakeLists.txt), device RMA and GDAKI tests,
 │   │                                  #   cross-island store test

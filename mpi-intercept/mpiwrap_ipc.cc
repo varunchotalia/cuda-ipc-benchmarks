@@ -482,14 +482,14 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     return MPI_SUCCESS;
 }
 
-// Not an MPI routine: mpiw_device.cuh, compiled into the app with
+// Not an MPI routine: winipc_device.cuh, compiled into the app with
 // -DMPIW_GDAKI, calls this from a load-time constructor to hand over its
 // NVSHMEM callbacks. Before MPI_Init, so it must not call MPI.
 void winipc_register_gdaki(const mpiw_gdaki_ops* ops)
 {
     if (ops && ops->version == MPIW_GDAKI_OPS_VERSION) g_gdaki_ops = ops;
     else LOG("ignoring GDAKI callbacks of version %d (want %d): rebuild the "
-             "app against this mpiw_device.cuh", ops ? ops->version : -1,
+             "app against this winipc_device.cuh", ops ? ops->version : -1,
              MPIW_GDAKI_OPS_VERSION);
 }
 

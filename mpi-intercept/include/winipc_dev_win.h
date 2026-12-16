@@ -1,8 +1,8 @@
-// mpiw_dev_win.h - device-side window metadata shared by host and device code
+// winipc_dev_win.h - device-side window metadata shared by host and device code
 //
 // Plain C++ on purpose: the interposer (mpiwrap_ipc.cc) is compiled by mpicxx,
 // never nvcc, so this header cannot contain __device__ code. The device
-// functions live in mpiw_device.cuh, which includes this file.
+// functions live in winipc_device.cuh, which includes this file.
 #pragma once
 #include <mpi.h>
 
@@ -43,7 +43,7 @@ struct mpiw_dev_win {
 // GDAKI (inter-node device RMA) runs on NVSHMEM's IBGDA transport. NVSHMEM's
 // init and its device state must live in the APPLICATION binary (they come
 // from libnvshmem_device.a, which only an nvcc -rdc link can pull in), so the
-// interposer cannot call NVSHMEM itself. Instead mpiw_device.cuh, compiled
+// interposer cannot call NVSHMEM itself. Instead winipc_device.cuh, compiled
 // into the app with -DMPIW_GDAKI, hands the interposer these callbacks at
 // load time through winipc_register_gdaki(). Without them, windows that span
 // nodes behave as before (remote peers unavailable).
@@ -67,7 +67,7 @@ extern "C" {
 // it only to device functions. Host calls (lock_all, unlock_all, free) still
 // take the original win.
 int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win *device_win);
-// Not MPI: called by mpiw_device.cuh's load-time constructor (MPIW_GDAKI).
+// Not MPI: called by winipc_device.cuh's load-time constructor (MPIW_GDAKI).
 void winipc_register_gdaki(const struct mpiw_gdaki_ops *ops);
 #ifdef __cplusplus
 }

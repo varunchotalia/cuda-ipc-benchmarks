@@ -1,4 +1,4 @@
-// mpiw_device.cuh - device-initiated RMA for WinIPC windows (first cut)
+// winipc_device.cuh - device-initiated RMA for WinIPC windows (first cut)
 //
 // Same-node peers are reached with plain loads and stores over NVLink.
 // Compile with -DMPIW_GDAKI (and -rdc=true, linking libnvshmem_device.a and
@@ -9,7 +9,7 @@
 #pragma once
 #include <mpi.h>
 #include <stdint.h>
-#include "mpiw_dev_win.h"
+#include "winipc_dev_win.h"
 
 #ifdef MPIW_GDAKI
 #include <dlfcn.h>
