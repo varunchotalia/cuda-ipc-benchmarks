@@ -125,7 +125,7 @@ static bool ranks_span_nodes(MPI_Comm comm) {
 }
 
 // ============================================================================
-// GDAKI STATE (owned by gdaki.cc; MPI_Finalize in mpi_win.cc reads it too)
+// GDAKI STATE (owned by gdaki.cc; MPI_Finalize in mpiwrap_ipc.cc reads it too)
 // ============================================================================
 
 static const mpiw_gdaki_ops* g_gdaki_ops = nullptr;

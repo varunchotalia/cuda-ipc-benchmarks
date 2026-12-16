@@ -55,11 +55,10 @@ Commit hashes from before 2026-09-23 that no longer resolve are listed in
 │   └── omp_4.0/ openacc/ stdpar/      # unmodified upstream LULESH variants
 │
 ├── mpi-intercept/                  # WinIPC: MPI interposer for transparent CUDA IPC
-│   ├── mpiwrap_ipc.cc                 # Intercepts MPI_Win_create/allocate/shared_query/free;
-│   │                                  #   CUDA IPC on-node, CUDA fabric handles across NVLink nodes;
-│   │                                  #   only #includes the parts in winipc/
-│   ├── winipc/                        # common.h, fabric.cc, probe.cc, gdaki.cc, mpi_win.cc,
-│   │                                  #   extensions.cc: the interposer, one part per file
+│   ├── mpiwrap_ipc.cc                 # Intercepts MPI_Win_create/allocate/shared_query/free, plus
+│   │                                  #   MPIX_Win_get_device_handle; #includes winipc/
+│   ├── winipc/                        # what those calls use: common.h, fabric.cc (fabric handles
+│   │                                  #   across NVLink nodes), probe.cc, gdaki.cc
 │   ├── mpiw_dev_win.h, mpiw_device.cuh  # Device-side window: MPIX_Put/Get/Win_flush_all
 │   ├── tests/                         # test_ipc_win.cu (interposer sanity check, see root
 │   │                                  #   CMakeLists.txt), device RMA and GDAKI tests,
