@@ -367,7 +367,7 @@ int MPI_Finalize(void)
 // EXTENSIONS: not MPI functions
 // ============================================================================
 
-// Proposed MPI_Win_get_device_handle (mpiwg-rma PR #13). Copies this window's
+// MPIX_Win_get_device_handle, an extension. Copies this window's
 // peer table into device memory as an mpiw_dev_win and returns its device
 // address as *device_win. Purely local -- no collectives -- so ranks may call
 // it at different times.

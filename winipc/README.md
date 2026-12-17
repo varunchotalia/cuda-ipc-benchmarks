@@ -17,7 +17,7 @@ which kernels can load from and store to.
 | `MPI_Win_create` | If `base` is a device pointer, exchanges IPC handles. Host memory passes straight through. |
 | `MPI_Win_shared_query` | Returns the target's device pointer, size and `disp_unit`. |
 | `MPI_Win_free` | Unmaps peers and frees memory WinIPC allocated. |
-| `MPIX_Win_get_device_handle` | Extension (proposed `MPI_Win_get_device_handle`, mpiwg-rma PR #13). Returns a device-side window for `MPIX_Put` / `MPIX_Get` / `MPIX_Win_flush_all` in [include/winipc_device.cuh](include/winipc_device.cuh). |
+| `MPIX_Win_get_device_handle` | Extension. Returns a device-side window for `MPIX_Put` / `MPIX_Get` / `MPIX_Win_flush_all` in [include/winipc_device.cuh](include/winipc_device.cuh). |
 
 All other MPI calls go to the real MPI library unchanged.
 

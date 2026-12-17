@@ -73,7 +73,7 @@ mid sizes are left out here.
   cheaper: IBGDA turns it into a quiet when the GPU has more than one queue.
 - **With no wait (`nv_signal`), small messages tie the host path at 12 µs,**
   and 2 MiB over 32 blocks runs at 46 GB/s: twice what MPI gets (21.5 GB/s).
-- **Put + flush cannot express "data, then flag" without that wait.** The
-  device API in mpiwg-rma PR #13 has only Put, Get and flush, so it cannot
-  reach the `nv_signal` numbers. A put-with-notify (as in NVSHMEM's
+- **Put + flush cannot express "data, then flag" without that wait.** With
+  only Put, Get and flush, a device API cannot reach the `nv_signal`
+  numbers. A put that carries its own flag (as in NVSHMEM's
   `putmem_signal`) would close the gap.

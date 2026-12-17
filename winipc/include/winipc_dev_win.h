@@ -61,7 +61,7 @@ struct mpiw_gdaki_ops {
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Proposed MPI_Win_get_device_handle (mpiwg-rma PR #13), as an extension.
+// MPIX_Win_get_device_handle, an extension.
 // info must carry "device_id", the CUDA device the window was created on.
 // *device_win is a DEVICE pointer to an mpiw_dev_win, typed as MPI_Win: pass
 // it only to device functions. Host calls (lock_all, unlock_all, free) still

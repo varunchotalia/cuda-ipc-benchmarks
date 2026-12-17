@@ -1,7 +1,6 @@
 # Device-initiated RMA: first tests (October 2026)
 
-First cut of the device API from the MPI RMA working group proposal
-(mpiwg-rma/mpi-standard PR #13), built on the WinIPC interposer:
+First cut of a device-initiated RMA API, built on the WinIPC interposer:
 
 - `MPIX_Win_get_device_handle` (`winipc/winipc.cc`) copies the
   window's per-rank peer table into device memory (`winipc/include/winipc_dev_win.h`).
