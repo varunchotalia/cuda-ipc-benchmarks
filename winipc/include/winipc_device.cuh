@@ -202,6 +202,25 @@ MPIX_Put(const void *origin_addr, int origin_count, MPI_Datatype origin_datatype
 #ifdef MPIW_GDAKI
   if (tran == MPIX_TRANSPORT_NIC) {   // the GPU posts the RDMA write itself
     const int pe = w->pe[target_rank];
+    // 1, 2, 4 or 8 aligned bytes (a flag, a counter): one thread reads the
+    // value now and sends it inside the NIC request, as nvshmem_p does, so the
+    // NIC does not have to fetch it from GPU memory. Reading it here is
+    // allowed: the origin buffer must not change until the flush anyway.
+    if (bytes >= 1 && bytes <= 8 && (bytes & (bytes - 1)) == 0 &&
+        (((uintptr_t)dst | (uintptr_t)origin_addr) & (bytes - 1)) == 0) {
+      if (scope == MPIX_SCOPE_WARP)  __syncwarp();      // the scope's stores to
+      if (scope == MPIX_SCOPE_BLOCK) __syncthreads();   //   origin are visible
+      mpix_scope_rank(scope, &me, &n);
+      if (me == 0) {
+        switch (bytes) {
+          case 1: nvshmem_uint8_p((uint8_t *)dst, *(const uint8_t *)origin_addr, pe); break;
+          case 2: nvshmem_uint16_p((uint16_t *)dst, *(const uint16_t *)origin_addr, pe); break;
+          case 4: nvshmem_uint32_p((uint32_t *)dst, *(const uint32_t *)origin_addr, pe); break;
+          case 8: nvshmem_uint64_p((uint64_t *)dst, *(const uint64_t *)origin_addr, pe); break;
+        }
+      }
+      return MPI_SUCCESS;
+    }
     if (scope == MPIX_SCOPE_BLOCK)     nvshmemx_putmem_nbi_block(dst, origin_addr, bytes, pe);
     else if (scope == MPIX_SCOPE_WARP) nvshmemx_putmem_nbi_warp(dst, origin_addr, bytes, pe);
     else                               nvshmem_putmem_nbi(dst, origin_addr, bytes, pe);
@@ -244,13 +263,18 @@ MPIX_Get(void *origin_addr, int origin_count, MPI_Datatype origin_datatype,
 // origin buffer for every thread of the scope.
 //
 // Over NVLink the stores are already on their way and a system fence is
-// enough. Over the NIC a Put has only been POSTED; nvshmem_quiet waits for
-// its completion. A warp or block Put may have been posted by any thread of
-// the scope, on whichever NIC queue that thread maps to, so every thread
-// quiets after the scope has synchronized.
+// enough. Without NVLink peers only Puts to myself were stores, and a device
+// fence covers those (NVSHMEM skips the system fence the same way). Over the
+// NIC a Put has only been POSTED; nvshmem_quiet waits for its completion. A
+// warp or block Put may have been posted by any thread of the scope, on
+// whichever NIC queue that thread maps to, so every thread quiets after the
+// scope has synchronized.
 __device__ __forceinline__ int MPIX_Win_flush_all(MPI_Win win, int scope) {
   if (scope < MPIX_SCOPE_THREAD || scope > MPIX_SCOPE_BLOCK) return MPI_ERR_ARG;
-  __threadfence_system();              // my own loads/stores are done, system-wide
+  if (((const mpiw_dev_win *)win)->ipc_peers > 0)
+    __threadfence_system();            // my own loads/stores are done, system-wide
+  else
+    __threadfence();                   // ...device-wide: only Puts to myself
   if (scope == MPIX_SCOPE_WARP)  __syncwarp();      // ...and so are my warp's
   if (scope == MPIX_SCOPE_BLOCK) __syncthreads();   // ...and so are my block's
 #ifdef MPIW_GDAKI

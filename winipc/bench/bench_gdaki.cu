@@ -37,6 +37,15 @@
 //                            one call, ordered by the NIC, no wait. The floor
 //                            of what IBGDA can do here.
 // The flag goes out as nvshmem_uint64_p here, not as a put from memory.
+// Three more add one thing the gdaki mode does that nv_qall does not, to find
+// why gdaki is slower with 32 blocks:
+//   ./bench_gdaki nv_qall_tfs    nv_qall + __threadfence_system before each
+//                                quiet, as MPIX_Win_flush_all does.
+//   ./bench_gdaki nv_qall_mflag  nv_qall, but the flag is stored to memory,
+//                                fenced, and sent with nvshmem_putmem_nbi (the
+//                                NIC reads it from GPU memory), as MPIX_Put does.
+//   ./bench_gdaki nv_qall_both   both. If it matches gdaki, the MPIX calls'
+//                                own overhead is not the cause.
 //
 // blocks = how many thread blocks share one message (each sends bytes/blocks
 // as its own put + flag). The host modes always send one MPI message of
@@ -106,8 +115,7 @@ __global__ void pingpong(PP a) {
                           MPIX_ABI_BYTE, a.dwin, MPIX_SCOPE_BLOCK);
         rc |= MPIX_Win_flush_all(a.dwin, MPIX_SCOPE_BLOCK);   // data first...
         if (threadIdx.x == 0) {                                // ...then the flag
-            *fsrc = s;
-            __threadfence_system();   // the NIC reads fsrc from memory
+            *fsrc = s;                // 8 bytes: MPIX_Put sends the value inline
             rc |= MPIX_Put(fsrc, 1, MPIX_ABI_UINT64_T, a.peer, fdisp, 1,
                            MPIX_ABI_UINT64_T, a.dwin, MPIX_SCOPE_THREAD);
             rc |= MPIX_Win_flush_all(a.dwin, MPIX_SCOPE_THREAD);
@@ -117,7 +125,7 @@ __global__ void pingpong(PP a) {
     }
 }
 
-enum { NV_QALL, NV_Q1, NV_FENCE, NV_SIGNAL };
+enum { NV_QALL, NV_Q1, NV_FENCE, NV_SIGNAL, NV_QALL_TFS, NV_QALL_MFLAG, NV_QALL_BOTH, NV_COUNT };
 
 // The same ping-pong in raw NVSHMEM; v picks how data and flag are ordered.
 __global__ void pingpong_nv(PP a, int v) {
@@ -125,6 +133,10 @@ __global__ void pingpong_nv(PP a, int v) {
     char* dst = a.base + OFF_DATA + (size_t)b * a.chunk;
     const char* src = a.base + (a.rank == 0 ? OFF_SRC : OFF_DATA) + (size_t)b * a.chunk;
     unsigned long long* flag = (unsigned long long*)(a.base + OFF_FLAG) + b;
+    unsigned long long* fsrc = (unsigned long long*)(a.base + OFF_FSRC) + b;
+    const bool qall  = v == NV_QALL || v >= NV_QALL_TFS;
+    const bool tfs   = v == NV_QALL_TFS || v == NV_QALL_BOTH;
+    const bool mflag = v == NV_QALL_MFLAG || v == NV_QALL_BOTH;
 
     for (int it = 0; it < a.iters; it++) {
         const unsigned long long s = a.seq0 + it + 1;
@@ -134,12 +146,20 @@ __global__ void pingpong_nv(PP a, int v) {
                                              NVSHMEM_SIGNAL_SET, a.pe);
         } else {
             nvshmemx_putmem_nbi_block(dst, src, a.chunk, a.pe);
+            if (tfs) __threadfence_system();
             __syncthreads();                       // every thread has posted
-            if (v == NV_QALL) { nvshmem_quiet(); __syncthreads(); }
+            if (qall) { nvshmem_quiet(); __syncthreads(); }
             if (threadIdx.x == 0) {
                 if (v == NV_Q1)    nvshmem_quiet();
                 if (v == NV_FENCE) nvshmem_fence();
-                nvshmem_uint64_p((uint64_t*)flag, s, a.pe);
+                if (mflag) {
+                    *fsrc = s;
+                    __threadfence_system();        // the NIC reads fsrc from memory
+                    nvshmem_putmem_nbi(flag, fsrc, sizeof s, a.pe);
+                } else {
+                    nvshmem_uint64_p((uint64_t*)flag, s, a.pe);
+                }
+                if (tfs) __threadfence_system();
                 if (v != NV_FENCE) nvshmem_quiet();
             }
         }
@@ -169,13 +189,14 @@ int main(int argc, char** argv)
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     const std::string mode = argc > 1 ? argv[1] : "";
-    const char* nv_names[] = {"nv_qall", "nv_q1", "nv_fence", "nv_signal"};
+    const char* nv_names[NV_COUNT] = {"nv_qall", "nv_q1", "nv_fence", "nv_signal",
+                                      "nv_qall_tfs", "nv_qall_mflag", "nv_qall_both"};
     int nv = -1;   // which raw NVSHMEM variant, or -1
-    for (int i = 0; i < 4; i++) if (mode == nv_names[i]) nv = i;
+    for (int i = 0; i < NV_COUNT; i++) if (mode == nv_names[i]) nv = i;
     const bool dev_mode = mode == "gdaki" || mode == "proxy" || nv >= 0;
     if (size != 2 || !(dev_mode || mode == "mpi" || mode == "mpi_nokernel")) {
         if (rank == 0) fprintf(stderr, "usage: mpirun -np 2 %s gdaki|proxy|nv_qall|nv_q1|"
-                               "nv_fence|nv_signal|mpi|mpi_nokernel\n", argv[0]);
+                               "nv_fence|nv_signal|nv_qall_tfs|nv_qall_mflag|nv_qall_both|mpi|mpi_nokernel\n", argv[0]);
         MPI_Abort(MPI_COMM_WORLD, 2);
     }
     // proxy and gdaki differ only in this variable; refuse a mislabelled run

@@ -33,6 +33,8 @@ struct mpiw_dev_win {
   MPI_Aint  *peer_size;   // [comm_size] for bounds checks
   int       *disp_unit;   // [comm_size]
   int       *transport;   // [comm_size] MPIX_TRANSPORT_*
+  int        ipc_peers;   // how many OTHER ranks are MPIX_TRANSPORT_IPC; with
+                          //   none, a flush needs no system-wide fence
   // GDAKI windows only (see mpiw_gdaki_ops below); zero/NULL otherwise.
   int        nic_peers;   // how many entries of transport[] are NIC
   char      *sym_base;    // my own base in the NVSHMEM symmetric heap: the

@@ -15,6 +15,10 @@
 //   4. the same put and get from a plain cudaMalloc buffer, registered with
 //      MPIX_Gdaki_register_buffer (origin buffers outside the window)
 //   5. a put past the end of a NIC target's window: MPI_ERR_RMA_RANGE
+//   6. small puts: 1, 2, 4 and 8 bytes at each scope, which MPIX_Put sends
+//      inside the NIC request (inline), plus one misaligned 4-byte put that
+//      must take the normal path. The target checks the value and that the
+//      rest of its 8-byte slot is untouched.
 // Ends with one "RESULT" line from rank 0, with how many peers each rank
 // reached through the NIC.
 #include <mpi.h>
@@ -32,6 +36,20 @@ static const int   THREADS[NSCOPE] = {1, 32, 256};
 static const char* NAME[NSCOPE]    = {"thread", "warp", "block"};
 enum { T_FLAG = NSCOPE, T_REG, NTEST };   // value tags beyond the scopes
 
+// Small-put cases: k < 12 is SMALL_BYTES[k % 4] bytes at scope k / 4; the last
+// is 4 bytes at thread scope from a misaligned origin (offset 2).
+#define NSMALL 13
+static const int SMALL_BYTES[4] = {1, 2, 4, 8};
+static int small_bytes(int k) { return k < 12 ? SMALL_BYTES[k % 4] : 4; }
+static int small_scope(int k) { return k < 12 ? k / 4 : S_THREAD; }
+static int small_off(int k)   { return k < 12 ? 0 : 2; }
+static unsigned long long small_val(int src, int k) {   // masked to the size
+    unsigned long long v = 0x0123456789ABCDEFull ^
+                           (0x9E3779B97F4A7C15ull * (unsigned long long)(src * NSMALL + k + 1));
+    const int b = small_bytes(k);
+    return b == 8 ? v : v & ((1ull << (8 * b)) - 1);
+}
+
 __host__ __device__ static double val(int test, int src, int i) {
     return src * 100000.0 + test * 10000.0 + i + 0.5;
 }
@@ -46,7 +64,9 @@ struct Layout {
     __host__ __device__ MPI_Aint src()               const { return (MPI_Aint)(NSCOPE + 2) * P * K + P; }  // K
     __host__ __device__ MPI_Aint get(int s)          const { return src() + K + (MPI_Aint)s * K; }       // NSCOPE*K
     __host__ __device__ MPI_Aint flagsrc()           const { return get(NSCOPE); }                       // 1
-    __host__ __device__ MPI_Aint total()             const { return flagsrc() + 1; }
+    __host__ __device__ MPI_Aint small(int src)      const { return flagsrc() + 1 + (MPI_Aint)src * NSMALL; }  // [P][NSMALL]
+    __host__ __device__ MPI_Aint smallsrc()          const { return small(P); }                          // NSMALL
+    __host__ __device__ MPI_Aint total()             const { return smallsrc() + NSMALL; }
 };
 
 __global__ void put_kernel(const double* src, int target, MPI_Aint disp,
@@ -100,6 +120,15 @@ __global__ void flag_kernel(const double* src, const unsigned long long* flagsrc
     }
     for (int o = 16; o > 0; o >>= 1) bad += __shfl_down_sync(0xffffffff, bad, o);
     if (lane == 0) { out[0] = r; out[1] = f; out[2] = timed_out; out[3] = bad; }
+}
+
+__global__ void small_kernel(const void* origin, int bytes, int target, MPI_Aint disp,
+                             MPI_Win dwin, int scope, int* rc) {
+    const MPI_Datatype dt = bytes == 1 ? MPIX_ABI_UINT8_T  : bytes == 2 ? MPIX_ABI_UINT16_T :
+                            bytes == 4 ? MPIX_ABI_UINT32_T : MPIX_ABI_UINT64_T;
+    int r = MPIX_Put(origin, 1, dt, target, disp, 1, dt, dwin, scope);
+    int f = MPIX_Win_flush_all(dwin, scope);
+    if (threadIdx.x == 0) { rc[0] = r; rc[1] = f; }
 }
 
 __global__ void range_kernel(int target, MPI_Aint past_end, MPI_Win dwin,
@@ -290,6 +319,37 @@ int main(int argc, char** argv)
     if (h_rc[0] != MPI_ERR_RMA_RANGE)
         fail("put past the end of %d's window: rc %d, want MPI_ERR_RMA_RANGE (%d)",
              target, h_rc[0], MPI_ERR_RMA_RANGE);
+
+    // ---- 6. small puts (sent inline over the NIC) ----
+    {
+        unsigned char o[NSMALL * 8] = {0};
+        for (int k = 0; k < NSMALL; k++) {
+            const unsigned long long v = small_val(rank, k);
+            memcpy(o + k * 8 + small_off(k), &v, small_bytes(k));   // little-endian
+        }
+        char* osrc = (char*)(base + L.smallsrc());
+        CK(cudaMemcpy(osrc, o, sizeof o, cudaMemcpyHostToDevice));
+        MPI_Barrier(MPI_COMM_WORLD);
+        MPI_Win_lock_all(0, win);
+        for (int k = 0; k < NSMALL; k++) {
+            const int t = small_scope(k);
+            small_kernel<<<1, THREADS[t]>>>(osrc + k * 8 + small_off(k), small_bytes(k),
+                                            target, L.small(rank) + k, dwin, SCOPE[t], d_rc);
+            CK(cudaMemcpy(h_rc, d_rc, 2 * sizeof(int), cudaMemcpyDeviceToHost));
+            if (h_rc[0] != MPI_SUCCESS || h_rc[1] != MPI_SUCCESS)
+                fail("small put %d B/%s%s -> %d: rc %d, flush rc %d", small_bytes(k),
+                     NAME[t], small_off(k) ? " misaligned" : "", target, h_rc[0], h_rc[1]);
+        }
+        MPI_Win_unlock_all(win);
+        MPI_Barrier(MPI_COMM_WORLD);
+        unsigned long long got[NSMALL];
+        CK(cudaMemcpy(got, base + L.small(source), sizeof got, cudaMemcpyDeviceToHost));
+        for (int k = 0; k < NSMALL; k++)   // value in the low bytes, the rest still 0
+            if (got[k] != small_val(source, k))
+                fail("small put %d B/%s%s from %d: slot holds 0x%llx, want 0x%llx",
+                     small_bytes(k), NAME[small_scope(k)], small_off(k) ? " misaligned" : "",
+                     source, got[k], small_val(source, k));
+    }
 
     int tot_fail = 0, tot_nic = 0;
     MPI_Reduce(&fails, &tot_fail, 1, MPI_INT, MPI_SUM, 0, MPI_COMM_WORLD);

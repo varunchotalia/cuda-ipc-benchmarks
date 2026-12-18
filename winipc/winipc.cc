@@ -445,6 +445,7 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
     w->pe        = (int*)(dev + off_pe);
     w->sym_base  = m->gdaki ? (char*)m->self_base : nullptr;
     w->nic_peers = 0;
+    w->ipc_peers = 0;
 
     for (int r = 0; r < n; r++) {
         pe[r] = m->pes ? m->pes[r] : -1;
@@ -457,6 +458,7 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
             disp[r] = m->peer_disps[r];
             tran[r] = nvl ? MPIX_TRANSPORT_IPC : MPIX_TRANSPORT_NIC;
             if (!nvl) w->nic_peers++;
+            else if (r != m->rank) w->ipc_peers++;
             continue;
         }
         // shared_query applies every reachability check the host path uses
@@ -470,6 +472,7 @@ int MPIX_Win_get_device_handle(MPI_Win win, MPI_Info info, MPI_Win* device_win)
         size[r] = ok ? sz : 0;
         disp[r] = m->peer_disps[r];
         tran[r] = ok ? MPIX_TRANSPORT_IPC : MPIX_TRANSPORT_NONE;
+        if (ok && r != m->rank) w->ipc_peers++;
     }
 
     cudaMemcpy(dev, host, total, cudaMemcpyHostToDevice);
